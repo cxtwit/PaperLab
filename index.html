@@ -271,7 +271,7 @@
                                         <div v-if="pwdMsg" class="text-[11px]" :class="pwdErr ? 'text-red-400' : 'text-[#5cb85c]'">{{ pwdMsg }}</div>
                                     </div>
                                 </div>
-                                <div v-if="dashTab === 'history'" class="flex-1 overflow-y-auto space-y-3 custom-scroll">
+                                <div v-else-if="dashTab === 'history'" class="flex-1 overflow-y-auto space-y-3 custom-scroll">
                                     <div v-for="item in history" :key="item.id" class="p-3 bg-[#0d1117] border border-[#30363d] rounded flex flex-col gap-1 hover:border-[#8b949e] transition">
                                         <div class="flex justify-between items-center">
                                             <span class="text-xs font-bold text-white uppercase">{{ item.lab_id }}</span>
