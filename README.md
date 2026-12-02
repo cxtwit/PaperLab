@@ -15,49 +15,45 @@ PaperLab 是一个基于大语言模型的网络安全**纸上推演**靶场。
 
 ### 界面预览
 
-首页：
-
-![首页](./images/README/24ec0e561f93d039da8570f96012cadb.png)
-
 靶机选择：左侧按 OS / Domain / 难度筛选。
 
-![靶机选择](./images/README/image-20260403132912604.png)
+<img src="./images/README/image-20260403132912604.png" width="820" alt="靶机选择">
 
 推演台：左侧情报，右侧逐题作答。
 
-![推演台](./images/README/f5d0a8e2b06a109e2f7877e5aba1fe9a.png)
+<img src="./images/README/f5d0a8e2b06a109e2f7877e5aba1fe9a.png" width="820" alt="推演台">
 
-![情报小节](./images/README/intel-commands.png)
+<img src="./images/README/intel-commands.png" width="820" alt="情报小节">
 
 限时推演：
 
-![限时推演](./images/README/image-20260403134058485.png)
+<img src="./images/README/image-20260403134058485.png" width="820" alt="限时推演">
 
 上传笔记，实时裂变：
 
-![上传裂变](./images/README/image-20260405233622581.png)
+<img src="./images/README/image-20260405233622581.png" width="820" alt="上传裂变">
 
 模型批阅：
 
-![批阅 1](./images/README/cf44a045e57ddf3b3ad02937f756f195.png)
+<img src="./images/README/cf44a045e57ddf3b3ad02937f756f195.png" width="820" alt="模型批阅">
 
-![批阅 2](./images/README/dbc080adfa67de33da2f9bb4bfcc987e.png)
+<img src="./images/README/dbc080adfa67de33da2f9bb4bfcc987e.png" width="820" alt="批阅详情">
 
 数据看板：
 
-![数据看板](./images/README/dashboard-stats.png)
+<img src="./images/README/dashboard-stats.png" width="820" alt="数据看板">
 
 错题本：
 
-![错题本](./images/README/dashboard-bookmarks.png)
+<img src="./images/README/dashboard-bookmarks.png" width="820" alt="错题本">
 
 复盘：
 
-![复盘](./images/README/dashboard-review.png)
+<img src="./images/README/dashboard-review.png" width="820" alt="复盘">
 
 排行榜：
 
-![排行榜](./images/README/dashboard-leaderboard.png)
+<img src="./images/README/dashboard-leaderboard.png" width="820" alt="排行榜">
 
 ### 功能
 
@@ -81,7 +77,7 @@ PaperLab 是一个基于大语言模型的网络安全**纸上推演**靶场。
 
 * **批量生成**：命令行与网页上传都支持多线程并发，可控制编译目标、变种数与线程数。
 * **代号隔离（可选口令）**：默认输入任意代号即可使用，代号之间数据隔离；需要更强隔离时给代号设一个口令。
-* **可离线运行**：Vue 与字体全部本地化，断网也能完整使用。
+* **可离线运行**：不依赖任何 CDN，断网也能完整使用。
 * **生成成本可见**：每次生成记录真实 token、耗时与成功率。
 
 ### 快速开始
@@ -150,28 +146,11 @@ python build.py --force --target HTB-Lame       # 忽略已有记录，强制重
 | `PAPERLAB_ORIGINS` | `http://127.0.0.1:8000,http://localhost:8000` | 允许跨域的来源。局域网共享时需显式声明，例如 `http://192.168.1.10:8000` |
 | `PAPERLAB_ENABLE_DOCS` | `0` | 设为 `1` 打开 `/docs` 与 `/openapi.json` 接口文档 |
 | `PAPERLAB_DB` | `data/paperlab.db` | 自定义数据库路径 |
-| `PAPERLAB_API_KEY` | 无 | 模型 API Key。设置了就**不再读 `config.json`**，容器部署走这条 |
+| `PAPERLAB_API_KEY` | 无 | 模型 API Key。设置了就**不再读 `config.json`** |
 | `PAPERLAB_BASE_URL` | `https://api.deepseek.com/v1` | 仅配合 `PAPERLAB_API_KEY` 使用 |
 | `PAPERLAB_MODEL` | `deepseek-chat` | 仅配合 `PAPERLAB_API_KEY` 使用 |
 
-> 优先读环境变量、其次读 `config.json`。容器里没有配置文件，必须用环境变量。
-
----
-
-### Docker 部署
-
-镜像里**不含**任何密钥，也不含作答数据：
-
-```bash
-cp .env.example .env      # 填 PAPERLAB_API_KEY / PAPERLAB_ORIGINS
-docker compose up -d --build
-docker compose logs -f    # 看到 "Uvicorn running on http://0.0.0.0:8000"
-```
-
-* 宿主机 `./data` 挂到容器 `/app/data` —— 作答、错题本、SM-2 都在这里，重建镜像不丢。
-* 演示题库 `paperlab.db` 打进镜像，首次启动自动播种成运行库。
-* 换机器：把整个目录（含 `data/`）拷走，`docker compose up -d` 即可。
-* 只跑 Web。批量编译 `build.py` 建议在宿主机做，编完把 `data/paperlab.db` 挂进去。
+> 优先读环境变量，其次读 `config.json`。
 
 ---
 
@@ -193,12 +172,10 @@ PaperLab-1.0/
 ├── build.py                 # 命令行批量编译器
 ├── setup.py                 # 首次运行的配置向导
 ├── lab_generator.py         # 生成流程：Prompt、变异、三阶段审核
-├── grading_benchmark.py     # 判卷基准集，用来衡量考官是否可靠
 ├── index.html               # 前端单页应用（Vue 3）
-├── static/                  # 本地化的 Vue 与字体
+├── static/                  # 本地化的 Vue
 ├── images/                  # README 截图
 ├── md/                      # 母体笔记（编译原料）
-├── tests/                   # pytest 用例
 ├── paperlab/
 │   ├── routers/             # 接口：labs / grading / stats / upload / review / bookmarks …
 │   ├── attack_graph.py      # 攻击链结构化校验
