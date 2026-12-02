@@ -228,3 +228,5 @@ requirements-dev.txt
 
 # 开发自查工具：量判卷准确率用，不是客户端功能
 grading_benchmark.py
+# 前端 vendor：tailwind 实际未被 index.html 引用，不再进仓库
+static/vendor/
