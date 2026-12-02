@@ -20,6 +20,7 @@ from fastapi import APIRouter, Header, HTTPException, Query
 
 from ..deps import get_db_connection, guard_operator
 from ..deps import safe_json as _safe_json
+from .. import intel_commands as _intel
 from lab_generator import ALLOWED_DIFFICULTIES, ALLOWED_DOMAINS
 
 router = APIRouter()
@@ -85,7 +86,9 @@ async def get_lab_detail(lab_id: str):
         "difficulty": row["difficulty"],
         "domain": row["domain"],
         "tags": _safe_json(row["tags"], []),
-        "context": row["context"],
+        # 内置题库已把 `$ <命令>` 固化进 context；这里仍过一遍 normalize，
+        # 给外部导入的老库兜底（读路径补全，不改库）。前端只认这一行。
+        "context": _intel.normalize_context(row["context"] or "")[0],
         "questions": _safe_json(row["questions"], []),
     }
 

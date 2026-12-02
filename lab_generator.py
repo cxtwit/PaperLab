@@ -9,6 +9,7 @@
 import json
 
 from paperlab import attack_graph as _chain
+from paperlab import intel_commands as _intel
 import os
 import re
 import sys
@@ -73,12 +74,37 @@ NAME_MEMORY_LIMIT = 200
 # 0.5 共用配置加载
 # ==========================================
 def load_config():
+    """读取模型配置，供生成 / 判卷 / 健康检查共用。
+
+    两条来源，优先级从高到低：
+      1. 环境变量 `PAPERLAB_API_KEY`（容器部署用 —— 镜像里不放任何密钥）；
+      2. 项目根目录的 `config.json`（本地 `python setup.py` 生成）。
+
+    两处都没有才退出。之所以加环境变量这条路，是因为把 config.json
+    COPY 进镜像意味着 API Key 永远留在镜像层里，删不掉也改不了。
+    """
+    env_key = os.environ.get("PAPERLAB_API_KEY", "").strip()
+    if env_key:
+        return {
+            "api_key": env_key,
+            "base_url": (os.environ.get("PAPERLAB_BASE_URL")
+                         or "https://api.deepseek.com/v1").strip(),
+            "model": (os.environ.get("PAPERLAB_MODEL")
+                      or "deepseek-chat").strip(),
+        }
+
     if not os.path.exists(CONFIG_FILE):
         print("=" * 55)
-        print("[!] 未找到 config.json 配置文件！")
-        print("    请先运行安装向导完成初始化配置：")
+        print("[!] 未找到模型配置！")
+        print("    本地运行：先执行安装向导生成 config.json")
         print()
         print("      python setup.py")
+        print()
+        print("    容器部署：改用环境变量传入")
+        print()
+        print("      PAPERLAB_API_KEY=sk-xxx \\")
+        print("      PAPERLAB_BASE_URL=https://api.deepseek.com/v1 \\")
+        print("      PAPERLAB_MODEL=deepseek-flash")
         print()
         print("=" * 55)
         sys.exit(1)
@@ -101,6 +127,19 @@ def _column_names(conn, table):
         return set()
 
 
+def sections_without_cmd(context: str) -> list:
+    """返回补全之后**仍然**没有 `$ <命令>` 的 `##` 小节标题。
+
+    注意：调用前先过 `normalize_context()`。能还原的命令会补上，剩下的才是
+    真正的"叙述性小节"——它们不是命令回显，前端没有命令行可显示。
+    """
+    out = []
+    for title, body in _intel.split_sections(context or ''):
+        if not _intel.explicit_command(body):
+            out.append(title)
+    return out
+
+
 def _migrate_schema(conn):
     """对既有数据库做幂等的增量迁移，保证老库无需重建即可升级。"""
     # labs.source_id：记录该变种由哪台母体裂变而来。
@@ -117,6 +156,13 @@ def _migrate_schema(conn):
     # 与 focus_points 同级，绝不能出现在任何学生可见的接口里。
     if "labs" in _table_names(conn) and "attack_chain" not in _column_names(conn, "labs"):
         conn.execute("ALTER TABLE labs ADD COLUMN attack_chain TEXT")
+    # labs.created_at：该靶机的生成时间。
+    # 此前完全没有记录，导致事后无法判断某台靶机是老版 prompt 的存量数据，
+    # 还是当前版本的真实产出 —— 排查「库里 53 台全是 Medium」时只能用 git
+    # 历史倒推。SQLite 的 ADD COLUMN 不接受 CURRENT_TIMESTAMP 这类非常量默认值，
+    # 所以此处不带默认值：存量行的 created_at 为 NULL，含义是「早于本功能上线」。
+    if "labs" in _table_names(conn) and "created_at" not in _column_names(conn, "labs"):
+        conn.execute("ALTER TABLE labs ADD COLUMN created_at DATETIME")
 
 
 def _seed_runtime_db(db_file):
@@ -153,7 +199,8 @@ def ensure_db(db_file=DB_FILE):
             cursor.execute('''CREATE TABLE IF NOT EXISTS labs (
                 id TEXT PRIMARY KEY, os TEXT, difficulty TEXT, domain TEXT,
                 tags TEXT, context TEXT, questions TEXT, focus_points TEXT,
-                quality_status TEXT DEFAULT 'ok', attack_chain TEXT
+                quality_status TEXT DEFAULT 'ok', attack_chain TEXT,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
             )''')
             cursor.execute('''CREATE TABLE IF NOT EXISTS submissions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, lab_id TEXT,
@@ -364,6 +411,17 @@ def normalize_lab_data(data):
         # 尾部残留的截断提示语属于泄题红线
         if re.search(r'(\[?\s*(断头台|截断|省略|此处省略)\s*\]?|REDACTED)', context[-300:], re.I):
             warnings.append("context 尾部残留截断/打码提示语，违反无痕截断要求")
+        # 每个 `##` 小节都该是「一条命令 + 它的回显」。模型经常忘了写 `$ <命令>`，
+        # 但回显里往往还留着原始命令（`root@kali:~# nmap ...`）或工具 banner，
+        # 所以先就地还原并补上，再入库——前端从此只需读这一行，不用猜。
+        context, repaired, bare = _intel.normalize_context(context)
+        if repaired:
+            warnings.append(f"{len(repaired)} 个情报小节缺少 `$ <命令>`，已按回显自动补齐")
+        if bare:
+            # 补不出来的说明这一节在原稿里根本不是命令回显（"Accessing ... returns ..."）。
+            # 这里只如实记录；能不能救回来交给 review_lab 的定向重写，救不回来才判废。
+            warnings.append("原稿中以下情报小节是叙述而非命令回显："
+                            + "、".join(bare[:4]) + ("…" if len(bare) > 4 else ""))
         data["context"] = context
     questions = data.get("questions")
     if not isinstance(questions, list):
@@ -405,6 +463,138 @@ def normalize_lab_data(data):
         data["machine_name"] = name.strip()
 
     return data, warnings
+
+
+# ==========================================
+# 3.5 叙述小节的定向重写（源头闸门）
+# ==========================================
+# `normalize_context()` 只能还原「回显里还留着命令行痕迹」的小节。剩下的少数是模型
+# 直接写成叙述（"Accessing /admin returns 200"），没有任何工具输出可反推 —— 这类
+# 小节如果放行，前端就只能显示标题，等于把「这节不是回显」的问题留给使用者。
+#
+# 与其在渲染层编造命令，不如在入库前把它们单独发回模型重写一次（成本只有几百 token，
+# 远低于整台重新生成）；重写后仍拿不出命令，才判定这台靶机不合格。
+
+REPAIR_MAX_SECTIONS = 6      # 一次最多重写几节，避免单次输出过长被截断
+REPAIR_BODY_LIMIT = 1200     # 单节原文最多带多少字符给模型
+
+
+def build_section_repair_prompt():
+    """重写 prompt：把叙述小节改写成「命令 + 真实回显」。"""
+    return """你是 OSCP 靶场日志补写器。用户会给你若干条情报小节，它们写成了叙述（说明性英文），
+缺少命令行。请把每条改写成一段真实的 Kali Linux 终端回显。
+
+硬性要求：
+1. 每节第一行必须是 `$ <完整命令>`，不带用户名、不带 `root@kali:~#` 前缀，
+   例如 `$ curl -s http://10.10.11.23/admin/`。
+2. 命令必须是真实工具，参数与下面的输出自洽。禁止占位符（`<target>`、`<IP>`、`...`）。
+3. 原文出现的事实必须**一字不改**地保留：IP、端口、路径、文件名、版本号、凭据、
+   hash、报错原文。不许新增主机、漏洞、凭据或后续步骤。
+4. 正文是纯英文终端输出。不要 markdown 代码块，不要中文，不要总结段落。
+5. 只写这条命令跑完看到的东西。截断点与原文一致：不写拿 shell、不提权、不横向。
+6. 原文若是假设语气（"if we had shell access, ... might show"），删掉假设本身，
+   改写成这条命令实际能跑出来的部分（被拒绝、403、权限不足也算有效回显）。
+7. 小节标题原样返回，不要改编号、不要改大小写。
+
+只输出 JSON：
+{"sections": [{"title": "<原样>", "text": "$ <命令>\\n<回显>"}]}
+"""
+
+
+def _replace_section_body(context, title, new_text):
+    """把某一节的正文整体换掉，保留小节标题与顺序。返回 (新 context, 是否命中)。"""
+    parts = re.split(r'(^##\s+.*$)', context or '', flags=re.M)
+    for i in range(1, len(parts), 2):
+        if re.sub(r'^##\s+', '', parts[i]).strip() == title:
+            parts[i + 1] = '\n' + new_text.strip() + '\n'
+            return ''.join(parts), True
+    return context, False
+
+
+def repair_narrative_sections(client, model, lab_data, usage_out=None):
+    """把补不出命令的小节发回模型重写一次。
+
+    返回 (新 context, 重写成功的小节标题列表, 错误信息)。
+    任何一步失败都只返回"没修好"，不抛异常 —— 由调用方决定是否判废。
+    """
+    context = lab_data.get("context") or ""
+    normalized, _fixed, bare = _intel.normalize_context(context)
+    if not bare:
+        return context, [], None
+
+    wanted = bare[:REPAIR_MAX_SECTIONS]
+    bodies = dict(_intel.split_sections(normalized))
+    payload = [{"title": t, "body": (bodies.get(t) or "")[:REPAIR_BODY_LIMIT]}
+               for t in wanted]
+
+    kwargs = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": build_section_repair_prompt()},
+            {"role": "user", "content": json.dumps({"sections": payload}, ensure_ascii=False)},
+        ],
+        "temperature": 0.2,
+        "max_tokens": 2500,
+    }
+    kwargs.update(_json_mode_arg())
+    kwargs.update(_thinking_arg())
+    try:
+        try:
+            resp = client.chat.completions.create(**kwargs)
+        except Exception as e:
+            if _response_format_rejected(e) and _disable_json_mode():
+                kwargs.pop("response_format", None)
+                resp = client.chat.completions.create(**kwargs)
+            elif _thinking_rejected(e) and _disable_thinking():
+                kwargs.pop("extra_body", None)
+                resp = client.chat.completions.create(**kwargs)
+            else:
+                raise
+        if usage_out is not None:
+            u = getattr(resp, "usage", None)
+            usage_out["prompt_tokens"] = ((usage_out.get("prompt_tokens") or 0)
+                                          + (getattr(u, "prompt_tokens", 0) or 0))
+            usage_out["completion_tokens"] = ((usage_out.get("completion_tokens") or 0)
+                                              + (getattr(u, "completion_tokens", 0) or 0))
+        data = clean_and_parse_json(resp.choices[0].message.content or "")
+    except Exception as e:
+        return context, [], f"叙述小节重写调用失败: {e}"
+
+    items = data.get("sections") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        return context, [], "叙述小节重写返回结构不对（缺 sections 数组）"
+
+    # 模型偶尔会改标题（补编号、改大小写）：先按标题匹配，匹配不上再按顺序兜底
+    text_by_title = {}
+    for idx, item in enumerate(items):
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip()
+        text = str(item.get("text") or "").strip()
+        if not text:
+            continue
+        if title in wanted:
+            text_by_title[title] = text
+        elif idx < len(wanted):
+            text_by_title.setdefault(wanted[idx], text)
+
+    new_context = normalized
+    repaired = []
+    for title in wanted:
+        text = text_by_title.get(title)
+        # 重写结果的第一行必须真能解析成命令，否则宁可不换 —— 不能拿另一段叙述顶替
+        if not text or not _intel.explicit_command(text):
+            continue
+        new_context, hit = _replace_section_body(new_context, title, text)
+        if hit:
+            repaired.append(title)
+
+    if not repaired:
+        return context, [], "重写结果里没有一条可用的命令行"
+
+    # 重写正文里可能还留着 `root@kali:~#`，再过一次归一化
+    new_context, _f, _b = _intel.normalize_context(new_context)
+    return new_context, repaired, None
 
 
 # ==========================================
@@ -462,8 +652,8 @@ def save_lab_to_db(history_id, data, db_file=DB_FILE, source_id=None):
             cursor = conn.cursor()
             cursor.execute(
                 '''INSERT OR REPLACE INTO labs
-                   (id, os, difficulty, domain, tags, context, questions, focus_points, source_id, quality_status, attack_chain)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+                   (id, os, difficulty, domain, tags, context, questions, focus_points, source_id, quality_status, attack_chain, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)''',
                 (
                     new_machine_name,
                     data.get('os', 'Unknown'),
@@ -579,6 +769,15 @@ def build_mutation_prompt(wp_text, mutation_angle, used_names_list, difficulty_h
        - 致命错误：用一句中文大白话总结扫描结果！绝对禁止！
        - 必须为新靶机亲手**伪造出原汁原味的纯英文终端格式日志**（如 Nmap, Gobuster, smbclient 等）。
        - 乱码或十六进制符请替换为 `[HEX_DATA]`。
+       - 🖥️ 每条命令都要留痕（每个 `##` 小节 = 一条命令 + 它的原始回显）：
+         小节正文的**第一行固定写成 `$ <完整命令>`**，不带用户名、不带 `root@kali:~#` 前缀，例如：
+             ## 01. NETWORK RECONNAISSANCE
+             $ nmap -sC -sV -p- 10.10.11.23
+             Starting Nmap 7.92 ( https://nmap.org ) at 2025-04-12 14:30 UTC
+             Nmap scan report for 10.10.11.23
+         若一节情报来自多条命令（先 showmount 再 mount 再看目录），只把**第一条**放在开头，
+         其余命令按 `root@kali:~# <cmd>` 的形式留在正文里。前端会把开头那行提成这一节的标题命令，
+         所以命令行必须真实、完整、带参数。**没有命令行的枚举小节视为无效情报。**
        - ⚠️ 凭证伪造指令：前期日志中如果出现敏感凭据（如明文密码、NTLM Hash、SSH 私钥等），绝对禁止打码或使用 [REDACTED]！你必须亲手伪造出极其逼真的假数据（如 admin:Winter2024!），让推演者看到真实的情报流。
 
     3. 🚨 断头台无痕截断 (Silent Guillotine - 绝对禁止剧透与提示语)：
@@ -615,8 +814,15 @@ def build_mutation_prompt(wp_text, mutation_angle, used_names_list, difficulty_h
                           系统会拿它去日志里做词匹配，编造的片段会被判为幻觉。
            action         对应动作（如何验证这个假设）
            expected_result 预期结果
-       - 节点顺序必须与因果顺序一致：侦察 → 漏洞发现 → 初始访问 → 凭证发现 → 横向 → 提权。
-         **不允许倒退**（不能提权之后又回头侦察）。
+       - 推荐主序：侦察 → 漏洞发现 → 初始访问 → 凭证发现 → 横向 → 提权。允许两种真实偏离：
+         a) 凭据直接暴露在未授权可见面（匿名 SMB / FTP、目录列表、公开配置）时，
+            `cred_discovery` 可以写在 `initial_access` 之前，紧随其后的节点必须写明
+            "用这份凭据登录/切换身份"的动作；
+         b) 已经获得立足点之后，在新身份或新网段里重新做 `vuln_discovery` / `cred_discovery`
+            是正常的（本地枚举、内网扫描），这两个"发现类"阶段允许出现在初始访问/横向之后。
+       - 仍然禁止的因果倒置：拿到一份凭据 → 在还没登录的情况下"发现"某个漏洞 →
+         再用该漏洞取得同一份凭据。凭据必须先被用于登录或切换身份，之后才能在
+         新的可见面上发现漏洞；提权之后不要再回头写侦察或发现节点。
        - `recon` / `initial_access` / `privilege_escalation` 三个阶段**必须出现**。
        - 只写 context 里已出现的信息所支撑的步骤：日志截断在"拿到立足点"之前，
          所以 privilege_escalation 节点的 evidence 也必须引用日志中出现过的线索
@@ -629,7 +835,7 @@ def build_mutation_prompt(wp_text, mutation_angle, used_names_list, difficulty_h
         "difficulty": "Medium",
         "domain": "Active Directory",
         "tags": ["SMB", "Information Leak"],
-        "context": "## 01. NETWORK RECONNAISSANCE\\nStarting Nmap 7.92\\nNmap scan report for 10.10.11.23\\nPORT     STATE SERVICE\\n22/tcp   open  ssh\\n445/tcp  open  microsoft-ds\\n\\n## 02. SMB ENUMERATION\\nsmbclient //10.10.11.23/backups\\nsmb: /backups > ls\\n  pass.txt\\n  sudoers.bak\\nsmb: /backups > get pass.txt\\ngetting file pass.txt\\nAdminBackup: Fall2024!@#\\nsmb: /backups > get sudoers.bak\\ngetting file sudoers.bak\\nadmin ALL=(ALL) NOPASSWD: /usr/bin/python3",
+        "context": "## 01. NETWORK RECONNAISSANCE\\n$ nmap -sC -sV -p- 10.10.11.23\\nStarting Nmap 7.92\\nNmap scan report for 10.10.11.23\\nPORT     STATE SERVICE\\n22/tcp   open  ssh\\n445/tcp  open  microsoft-ds\\n\\n## 02. SMB ENUMERATION\\n$ smbclient //10.10.11.23/backups\\nsmb: /backups > ls\\n  pass.txt\\n  sudoers.bak\\nsmb: /backups > get pass.txt\\ngetting file pass.txt\\nAdminBackup: Fall2024!@#\\nsmb: /backups > get sudoers.bak\\ngetting file sudoers.bak\\nadmin ALL=(ALL) NOPASSWD: /usr/bin/python3",
         "questions": [
             {{ "text": "基于 SMB 获取到的 pass.txt，下一步该如何利用此凭证？", "focus": "考察凭证重用与横向移动。" }},
             {{ "text": "sudoers.bak 暴露的规则意味着什么，能否据此推演出提权路径？", "focus": "考察对 sudo 配置缺陷的识别。" }},
@@ -786,12 +992,17 @@ def quality_check(client, model, lab_data):
             "max_tokens": 500,
         }
         kwargs.update(_json_mode_arg())
+        kwargs.update(_thinking_arg())
         try:
             resp = client.chat.completions.create(**kwargs)
         except Exception as e:
             # 端点在本次运行中首次暴露「不支持 response_format」时降级重试一次
             if _response_format_rejected(e) and _disable_json_mode():
                 kwargs.pop("response_format", None)
+                resp = client.chat.completions.create(**kwargs)
+            # 同理：不认识 thinking 字段的端点（OpenAI 等），去掉它再试一次
+            elif _thinking_rejected(e) and _disable_thinking():
+                kwargs.pop("extra_body", None)
                 resp = client.chat.completions.create(**kwargs)
             else:
                 raise
@@ -811,7 +1022,7 @@ def quality_check(client, model, lab_data):
 # 把原来散在生成流程里的三道检查集中成一个可读的函数。分三段是有道理的：
 #
 #   阶段一 结构审核：JSON 形状、必填字段、题目/考点数量 —— 纯本地
-#   阶段二 逻辑审核：攻击链是否成立（证据可查、阶段不倒退、三阶段齐全）—— 纯本地
+#   阶段二 逻辑审核：攻击链是否成立（证据可查、因果不倒置、三阶段齐全）—— 纯本地
 #   阶段三 质量审核：仿真度与训练价值评分 —— 要调模型，计费
 #
 # 前两段不花钱，所以**必须在第三段之前跑**：一份结构就坏或逻辑就假的稿子，
@@ -845,7 +1056,8 @@ def summarize_review(issues):
     return head
 
 
-def review_lab(client, model, raw_data, enable_quality_check=True):
+def review_lab(client, model, raw_data, enable_quality_check=True,
+               enable_section_repair=True, usage_out=None):
     """
     对一份模型原始产出跑三道审核。
 
@@ -854,6 +1066,9 @@ def review_lab(client, model, raw_data, enable_quality_check=True):
               = "rejected"   有 error，应当判废、不入库
               = "unverified" 质量评分不可用 —— 不能当合格，但也不该丢掉已付费的产出
       meta    = {"quality_score": ..., "chain_ok": ...}（给成本统计用）
+
+    enable_section_repair 控制「叙述小节定向重写」这一步（计费一次，默认开）：
+    结构审核发现某节没有命令行时先让它改一次，改不出来才按无效情报判废。
     """
     issues = []
     meta = {}
@@ -867,7 +1082,8 @@ def review_lab(client, model, raw_data, enable_quality_check=True):
                                  "归一后缺少 context 或 questions，判为无效产出"))
         return lab_data, "rejected", issues, meta
 
-    # ---------- 阶段二：逻辑（攻击链） ----------
+    # ---------- 阶段二：逻辑（攻击链）—— 纯本地，先跑 ----------
+    # 放在重写之前：攻击链就假的稿子注定报废，不该再为它花一次重写调用。
     chain_issues = validate_chain(lab_data.get("attack_chain"),
                                   lab_data.get("context", ""),
                                   lab_data.get("questions"))
@@ -875,6 +1091,35 @@ def review_lab(client, model, raw_data, enable_quality_check=True):
     for ci in chain_issues:
         issues.append(_rev_issue(ci["level"], REVIEW_LOGIC, ci["code"], ci["message"]))
     if has_chain_errors(chain_issues):
+        return lab_data, "rejected", issues, meta
+
+    # ---------- 阶段一·补：叙述小节定向重写（计费，可关） ----------
+    if enable_section_repair:
+        context, repaired, repair_err = repair_narrative_sections(
+            client, model, lab_data, usage_out)
+        if repaired:
+            lab_data["context"] = context
+            issues.append(_rev_issue("warn", REVIEW_STRUCTURE, "section_repaired",
+                                     f"{len(repaired)} 个叙述小节已重写为「命令 + 回显」"))
+            # 重写不许把证据改没：拿新正文再核一遍攻击链（本地，不花钱）
+            recheck = validate_chain(lab_data.get("attack_chain"), context,
+                                     lab_data.get("questions"))
+            lost = [i for i in recheck if i["level"] == "error"]
+            if lost:
+                for li in lost:
+                    issues.append(_rev_issue("error", REVIEW_LOGIC, li["code"],
+                                             "重写后" + li["message"]))
+                return lab_data, "rejected", issues, meta
+        if repair_err:
+            issues.append(_rev_issue("warn", REVIEW_STRUCTURE, "repair_failed", repair_err))
+
+    # 重写后仍有小节拿不出命令 —— 前端没有命令行可显示，按 prompt 的口径属于无效情报
+    _ctx, _fixed, bare_left = _intel.normalize_context(lab_data.get("context") or "")
+    if bare_left:
+        issues.append(_rev_issue("error", REVIEW_STRUCTURE, "narrative_section",
+                                 "以下情报小节没有命令行（重写后仍失败）："
+                                 + "、".join(bare_left[:4])
+                                 + ("…" if len(bare_left) > 4 else "")))
         return lab_data, "rejected", issues, meta
 
     # ---------- 阶段三：质量（计费，可选） ----------
@@ -938,6 +1183,40 @@ def _json_mode_arg():
     return {"response_format": {"type": "json_object"}} if _JSON_MODE_SUPPORTED else {}
 
 
+# DeepSeek 的 V4 系列（deepseek-flash / deepseek-v4-pro）默认开启思考模式，
+# 且 reasoning_effort 默认为 high。思维链与正文**共享 max_tokens 预算**，
+# 于是 4000 的上限会被整段思考吃光：finish_reason='length'、正文为空字符串，
+# JSON 永远解析失败，且三次重试三次同样失败（实测 170s 后必然报「JSON 格式错误」）。
+# 本项目的生成任务是「按模板产出结构化 JSON」，推理收益有限，故默认关闭思考。
+# 其他服务商不认识该字段，用下面的降级机制兜底。
+_THINKING_DISABLED = True
+
+
+def _thinking_arg():
+    """需要时返回「关闭思考」的参数；不支持该字段的端点会被降级关掉。"""
+    return {"extra_body": {"thinking": {"type": "disabled"}}} if _THINKING_DISABLED else {}
+
+
+def _thinking_rejected(err):
+    """判断错误是否为「端点不认识 thinking 参数」。"""
+    low = str(err).lower()
+    return "thinking" in low and any(
+        h in low for h in ("unknown", "unrecognized", "unsupported", "invalid", "extra", "not supported"))
+
+
+def _disable_thinking():
+    """
+    永久关闭 thinking 参数，返回「本次是否真的发生了状态变化」（幂等）。
+
+    与 _disable_json_mode 同理：返回值让调用方只在首次失败时重试，
+    避免因错误文案反复命中而无限重试。
+    """
+    global _THINKING_DISABLED
+    changed = _THINKING_DISABLED
+    _THINKING_DISABLED = False
+    return changed
+
+
 def _explain_llm_error(msg):
     low = str(msg).lower()
     if any(h in low for h in _MODEL_GONE_HINTS):
@@ -971,6 +1250,7 @@ def _generate_raw_variant(client, model, wp_text, original_id, variant_idx,
             "max_tokens": 4000,
         }
         kwargs.update(_json_mode_arg())
+        kwargs.update(_thinking_arg())
         try:
             response = client.chat.completions.create(**kwargs)
             # 记录真实用量：成本统计必须来自实际返回，不能拿估算值充数。
@@ -982,13 +1262,24 @@ def _generate_raw_variant(client, model, wp_text, original_id, variant_idx,
                     completion_tokens=getattr(u, "completion_tokens", 0) or 0,
                     attempts=attempts + 1,
                 )
-            return clean_and_parse_json(response.choices[0].message.content), None
+            content = response.choices[0].message.content or ""
+            if not content.strip():
+                # 空正文最常见的成因是 max_tokens 被思考过程吃光（DeepSeek 默认开启思考）。
+                # 这种情况下 json.loads("") 只会抛出一句无用的 JSONDecodeError。
+                attempts += 1
+                last_error = (f"模型未输出正文（finish_reason={response.choices[0].finish_reason}，"
+                              f"completion_tokens={getattr(getattr(response, 'usage', None), 'completion_tokens', '?')}"
+                              f"；疑似 max_tokens 被思考过程耗尽）")
+                continue
+            return clean_and_parse_json(content), None
         except json.JSONDecodeError:
             attempts += 1
             last_error = "JSON 格式错误"
         except Exception as e:
             if _response_format_rejected(e) and _disable_json_mode():
                 continue                  # 刚降级，用不带 response_format 的参数重试
+            if _thinking_rejected(e) and _disable_thinking():
+                continue                  # 端点不认识 thinking 字段，去掉后重试
             attempts += 1
             last_error = _explain_llm_error(f"生成异常: {str(e)}")
     return None, f"{last_error}（已重试 3 次）"
@@ -1058,7 +1349,7 @@ def _generate_single_variant_impl(client, model, wp_text, original_id, variant_i
     # ---------- 阶段二/三：三道审核（结构 → 逻辑 → 质量） ----------
     # 顺序的理由见 review_lab()：前两段免费，必须在计费的质量审核之前跑。
     lab_data, verdict, issues, meta = review_lab(
-        client, model, raw_data, enable_quality_check
+        client, model, raw_data, enable_quality_check, usage_out=usage_out
     )
     for i in issues:
         mark = "⛔" if i["level"] == "error" else "ℹ️"

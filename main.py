@@ -89,6 +89,19 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def _no_store_for_api(request, call_next):
+    """/api/ 一律不缓存。
+
+    题库改完刷新页面却还是旧 JSON，是浏览器启发式缓存造成的；作答与统计
+    更是每次都要最新。统一加 no-store，省得用户在浏览器里跟缓存斗。
+    """
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
 app.include_router(analytics_router)
 app.include_router(labs_router)
 app.include_router(bookmarks_router)

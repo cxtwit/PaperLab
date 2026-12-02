@@ -20,8 +20,25 @@ SMB 凭证横向"这种一眼假的靶机，而旧的 quality_check() 只看语�
 也最容易出错**的规则：
 
 1. 证据必须能在终端日志里找到（防幻觉：情报里没出现的东西不能当证据）
-2. 阶段不许跳、不许倒退（防因果断裂）
+2. 因果不许倒置（防"拿到凭证就凭空推出漏洞"这类循环论证）
 3. 侦察 / 初始访问 / 提权 三个阶段必须齐全（OSCP 纸上推演的基本结构）
+
+## 为什么不是一条严格的线性顺序
+
+最初这里把六个阶段排成全序（recon → vuln → initial → cred → lateral → priv），
+任何一个节点回退就判废。实测下来这条规则误杀了约三分之一的合格产出，因为
+真实的攻击链**本来就不是一条直线**：
+
+- 凭据可以直接躺在未授权可见面上（匿名 SMB / FTP、目录列表、公开的配置文件），
+  于是先 `cred_discovery` 再 `initial_access` 是常态，反而是最省事的那条路；
+- 拿到立足点之后，本地枚举会重新发现漏洞与凭据（`sudo -l`、内核版本、内网共享），
+  这时 `vuln_discovery` / `cred_discovery` 出现在 `initial_access` 之后完全正确；
+- 反过来，一旦提权成功，链就该结束，再回头写侦察就是编的。
+
+所以现在的模型是**分段的**：立足点之前，三个"看"的阶段可以任意排列；
+立足点之后，"发现类"阶段允许回退；提权是终点。真正要拦的因果倒置是
+"拿一份凭证 → 直接推出一个漏洞 → 又用这个漏洞拿到同一份凭证"——
+凭证必须先被用于登录/切换身份，之后才能在新的可见面上发现漏洞。
 
 ## 节点的形状
 
@@ -60,6 +77,16 @@ STAGE_LABELS = {
 
 # 一台合格的纸上靶机至少要能推演出这三步
 REQUIRED_STAGES = ("recon", "initial_access", "privilege_escalation")
+
+# 未获得立足点之前，这几步都只是在"未授权可见面"上收集信息：
+# 先看端口还是先翻共享里的 pass.txt，取决于运气，没有因果依赖。
+PRE_ACCESS_STAGES = frozenset({"recon", "vuln_discovery", "cred_discovery"})
+
+# 获得立足点之后，新身份/新网段里重新"发现"是常态（本地枚举、内网扫描）。
+POST_ACCESS_DISCOVERY = frozenset({"vuln_discovery", "cred_discovery"})
+
+# 视为"已经有了一个可操作身份"的阶段
+FOOTHOLD_STAGES = frozenset({"initial_access", "lateral"})
 
 REQUIRED_FIELDS = ("stage", "hypothesis", "evidence", "action", "expected_result")
 
@@ -126,6 +153,8 @@ def validate_chain(chain, context, questions=None):
     order = {s: i for i, s in enumerate(CHAIN_STAGES)}
     seen_stages = []
     prev_idx = -1
+    foothold_seen = False        # 是否已经拿到过身份（initial_access / lateral）
+    priv_seen = False            # 提权之后不应再有动作
 
     for i, node in enumerate(chain):
         if not isinstance(node, dict):
@@ -145,15 +174,38 @@ def validate_chain(chain, context, questions=None):
                     f"第 {i + 1} 个节点（{STAGE_LABELS.get(stage, stage)}）缺少字段 {f}",
                     stage)
 
-        # 阶段不许倒退
+        # 阶段顺序：分段偏序，不是全序（原因见模块 docstring）
         idx = order[stage]
         if idx < prev_idx:
+            if priv_seen:
+                err("stage_backwards",
+                    f"第 {i + 1} 个节点（{STAGE_LABELS[stage]}）出现在（权限提升）之后 —— "
+                    f"提权是链路终点，之后不应再有动作",
+                    stage)
+            elif stage in POST_ACCESS_DISCOVERY and foothold_seen:
+                # 已经在系统里了，本地/内网重新发现漏洞与凭据是合理的
+                pass
+            elif not foothold_seen and (stage in PRE_ACCESS_STAGES or stage == "initial_access"):
+                # 还没进去：三个"看"的阶段谁先谁后只取决于先看哪个端口/共享；
+                # 首次 initial_access 也可以落在 cred_discovery 之后（枚举表的序号
+                # 不代表因果顺序），"拿凭证 → 登录进去"本来就是最短的一条路。
+                pass
+            else:
+                err("stage_backwards",
+                    f"第 {i + 1} 个节点（{STAGE_LABELS[stage]}）出现在"
+                    f"（{STAGE_LABELS[CHAIN_STAGES[prev_idx]]}）之后 —— 阶段倒退，因果断裂",
+                    stage)
+        elif priv_seen:
             err("stage_backwards",
-                f"第 {i + 1} 个节点（{STAGE_LABELS[stage]}）出现在"
-                f"（{STAGE_LABELS[CHAIN_STAGES[prev_idx]]}）之后 —— 阶段倒退，因果断裂",
+                f"第 {i + 1} 个节点（{STAGE_LABELS[stage]}）出现在（权限提升）之后 —— "
+                f"提权是链路终点，之后不应再有动作",
                 stage)
         prev_idx = max(prev_idx, idx)
         seen_stages.append(stage)
+        if stage in FOOTHOLD_STAGES:
+            foothold_seen = True
+        if stage == "privilege_escalation":
+            priv_seen = True
 
         # 证据必须在终端日志里找得到
         evidence = str(node.get("evidence") or "")
@@ -165,6 +217,22 @@ def validate_chain(chain, context, questions=None):
                     f"第 {i + 1} 个节点（{STAGE_LABELS[stage]}）的证据在终端日志里找不到"
                     f"（命中 {ratio:.0%}，缺：{detail}）—— 情报里没出现的东西不能当证据",
                     stage)
+
+    # 凭证必须先被"用起来"，才能以新身份发现新漏洞。
+    # 这里只报警告、不判废：日志是静态的，模型也可能只是把节点顺序写反了，
+    # 因此交给人工复核，而不是把一份已付费的产出直接扔掉。
+    first_foothold = next((i for i, s in enumerate(seen_stages) if s in FOOTHOLD_STAGES), None)
+    if first_foothold is not None:
+        for pos, s in enumerate(seen_stages):
+            if s != "cred_discovery" or pos > first_foothold:
+                continue
+            if "vuln_discovery" in seen_stages[pos + 1:first_foothold]:
+                warn("credential_before_foothold",
+                     "凭证出现在初始访问之前，紧接着又在登录之前「发现」了新漏洞 —— "
+                     "凭证需先用于进入系统，新身份下才会看到新的攻击面；"
+                     "若这次发现确实依赖该凭证，请把节点挪到初始访问之后",
+                     "cred_discovery")
+                break
 
     # 三个阶段必须齐全
     for need in REQUIRED_STAGES:

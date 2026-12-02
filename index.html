@@ -2,397 +2,970 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>OSCP 纸上推演训练系统</title>
     <script src="/static/vue.global.prod.js"></script>
-    <!-- Tailwind 从 CDN 换成本地副本：README 声称支持离线运行，但只要样式还挂在
-         cdn.tailwindcss.com 上，断网时页面就是一堆没样式的裸 HTML。 -->
-    <script src="/static/vendor/tailwind-3.4.17.js"></script>
     <style>
-        /* 字体不再从 fonts.loli.net 外链拉取，改用系统字体栈：
-           断网可用、零下载、Windows 上是 Segoe UI / 微软雅黑，观感也更贴原生。 */
-
-        /* 核心极简配色体系 */
+        /* 字体走系统栈：断网可用、零下载，Windows 上是 Segoe UI / 微软雅黑 */
         :root {
-            --bg-base: #0d1117;
-            --bg-panel: #161b22;
-            --bg-element: #21262d;
-            --border-muted: #30363d;
-            --oscp-green: #5cb85c;
-            --oscp-green-dark: #3b533b;
-            --text-main: #c9d1d9;
-            --text-muted: #8b949e;
-            --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei",
-                       "PingFang SC", "Hiragino Sans GB", Roboto, Helvetica, Arial, sans-serif;
-            --font-mono: "Cascadia Mono", "Consolas", "JetBrains Mono", "Fira Code",
-                         "Courier New", monospace;
+            --bg: #0a0d12;
+            --surface: #10141b;
+            --surface-2: #141922;
+            --surface-3: #1a212c;
+            --line: #222a36;
+            --line-2: #2c3644;
+            --text: #e8eef6;
+            --text-2: #98a5b8;
+            --text-3: #66717f;
+            --accent: #4ade80;
+            --accent-soft: rgba(74, 222, 128, 0.10);
+            --accent-line: rgba(74, 222, 128, 0.35);
+            --amber: #f2b84b;
+            --red: #f87171;
+            --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei",
+                    "PingFang SC", "Hiragino Sans GB", Roboto, Helvetica, Arial, sans-serif;
+            --mono: "Cascadia Mono", "JetBrains Mono", "Fira Code", Consolas, "Courier New", monospace;
         }
 
-        body { background-color: var(--bg-base); color: var(--text-main); font-family: var(--font-ui); overflow-x: hidden; }
-        .mono { font-family: var(--font-mono); }
-
-        .glass-card { background-color: var(--bg-panel); border: 1px solid var(--border-muted); border-radius: 8px; }
-
-        .pro-input { background-color: var(--bg-base); border: 1px solid var(--border-muted); color: var(--text-main); border-radius: 6px; transition: all 0.2s; }
-        .pro-input:focus { outline: none; border-color: var(--oscp-green); box-shadow: 0 0 0 1px var(--oscp-green); }
-        .pro-input:disabled { opacity: 0.7; cursor: not-allowed; }
-
-        select.pro-input { appearance: none; background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b949e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e"); background-repeat: no-repeat; background-position: right 0.75rem center; background-size: 1em; padding-right: 2.2rem; }  /* 箭头画在右边 12px 处，必须留出内边距，否则会压在文字上（变种数那个下拉就是这么看着像多了一个对勾的） */
-
-        .pro-btn { background-color: var(--oscp-green-dark); color: #fff; font-weight: 600; border-radius: 6px; transition: all 0.2s; border: 1px solid transparent; }
-        .pro-btn:hover:not(:disabled) { background-color: var(--oscp-green); color: #0d1117; border-color: var(--oscp-green); }
-        .pro-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-
-        details summary { list-style: none; outline: none; user-select: none; }
-        details summary::-webkit-details-marker { display: none; }
-        .intel-details { border: 1px solid var(--border-muted); border-radius: 6px; overflow: hidden; background: var(--bg-panel); margin-bottom: 12px; }
-        .intel-summary { background: var(--bg-element); padding: 12px 16px; border-bottom: 1px solid transparent; transition: all 0.2s; }
-        .intel-details[open] .intel-summary { border-bottom-color: var(--border-muted); }
-
-        .loading-overlay { background: rgba(13, 17, 23, 0.9); position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; backdrop-filter: blur(4px); }
-        .spinner { width: 40px; height: 40px; border: 3px solid var(--border-muted); border-top-color: var(--oscp-green); border-radius: 50%; animation: spin 1s linear infinite; }
-        @keyframes spin { to { transform: rotate(360deg); } }
-
-        .fade-enter-active, .fade-leave-active { transition: opacity 0.4s ease, transform 0.4s ease; }
-        .fade-enter-from, .fade-leave-to { opacity: 0; transform: translateY(10px); }
+        * { box-sizing: border-box; }
+        html { background: var(--bg); }
+        body {
+            margin: 0; background: var(--bg); color: var(--text);
+            font-family: var(--sans); font-size: 13px; line-height: 1.5;
+            -webkit-font-smoothing: antialiased; overflow-x: hidden;
+        }
+        button, input, textarea, select { font-family: inherit; font-size: inherit; color: inherit; }
+        button { cursor: pointer; background: none; border: none; padding: 0; }
+        a { color: inherit; text-decoration: none; }
+        pre { margin: 0; }
+        h1, h2, h3, p { margin: 0; }
 
         ::-webkit-scrollbar { width: 6px; height: 6px; }
         ::-webkit-scrollbar-track { background: transparent; }
-        ::-webkit-scrollbar-thumb { background: var(--border-muted); border-radius: 3px; }
-        ::-webkit-scrollbar-thumb:hover { background: #484f58; }
-        .custom-scroll { padding-right: 4px; }
+        ::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #3a4657; }
 
-        /* 限时模式倒计时 */
-        .timer-bar { height: 3px; background: var(--oscp-green); transition: width 1s linear, background 0.5s; }
-        .timer-danger { background: #f85149; }
-        .timer-warning { background: #e3b341; }
-        .timer-display { font-family: 'Fira Code', monospace; font-size: 13px; }
-        .timer-display.danger { color: #f85149; }
-        .timer-display.warning { color: #e3b341; }
+        .mono { font-family: var(--mono); }
+        .muted { color: var(--text-2); }
+        .dim { color: var(--text-3); }
+        .amber { color: var(--amber); }
+        .acc { color: var(--accent); }
+        .red { color: var(--red); }
+        .grow { flex: 1; }
+        .between { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 
-        /* Tab 切换 */
-        .tab-btn { padding: 6px 14px; font-size: 11px; font-weight: 600; border-radius: 5px; cursor: pointer; transition: all 0.2s; color: var(--text-muted); border: 1px solid transparent; }
-        .tab-btn.active { background: var(--bg-element); border-color: var(--border-muted); color: var(--text-main); }
-        .tab-btn:not(.active):hover { color: var(--text-main); }
+        /* ---------- 外壳 ---------- */
+        #app { display: flex; flex-direction: column; min-height: 100vh; }
+        .app-main { flex: 1; display: flex; flex-direction: column; }
 
-        /* 统计条形图 */
-        .stat-bar { height: 6px; border-radius: 3px; transition: width 0.8s ease; }
-
-
-        /* 幽灵终端页脚样式 */
-        .cyber-footer {
-            margin-top: auto;
-            padding: 40px 0 20px 0;
-            background-color: transparent;
-            text-align: center;
-            font-family: 'Fira Code', monospace;
-            width: 100%;
-            opacity: 0.35;
-            transition: opacity 0.4s ease;
+        /* ---------- 顶栏 ---------- */
+        .topbar {
+            display: flex; align-items: center; justify-content: space-between;
+            height: 58px; padding: 0 22px; flex: none;
+            border-bottom: 1px solid var(--line); background: rgba(16, 20, 27, 0.6);
         }
+        .topbar.compact { height: 50px; }
+        .brand { display: flex; align-items: center; gap: 10px; }
+        .brand-mark {
+            width: 26px; height: 26px; border: 1px solid var(--accent); border-radius: 6px;
+            display: grid; place-items: center; font-family: var(--mono); font-size: 11px;
+            color: var(--accent); background: var(--accent-soft); font-weight: 700;
+        }
+        .brand b { font-size: 13.5px; font-weight: 700; letter-spacing: 0.01em; display: block; }
+        .brand b em { font-style: normal; color: var(--accent); }
+        .brand small {
+            display: block; margin-top: 1px; font-family: var(--mono); font-size: 11px;
+            letter-spacing: 0.12em; color: var(--text-3);
+        }
+        .topbar-right { display: flex; align-items: center; gap: 14px; }
+        .op { font-family: var(--mono); font-size: 11.5px; color: var(--text-3); }
+        .op b { color: var(--text); font-weight: 600; }
+        .streak {
+            font-family: var(--mono); font-size: 11px; color: var(--amber);
+            border: 1px solid rgba(242, 184, 75, 0.28); background: rgba(242, 184, 75, 0.07);
+            padding: 3px 8px; border-radius: 5px; white-space: nowrap;
+        }
+        .streak.off { color: var(--text-3); border-color: var(--line); background: transparent; }
+
+        /* ---------- 按钮 ---------- */
+        .btn {
+            height: 36px; padding: 0 15px; border-radius: 8px; border: 1px solid transparent;
+            font-size: 12.5px; font-weight: 600; display: inline-flex; align-items: center;
+            justify-content: center; gap: 7px; transition: background 0.15s, border-color 0.15s, color 0.15s;
+            white-space: nowrap;
+        }
+        .btn-primary { background: var(--accent); color: #06120b; }
+        .btn-primary:hover:not(:disabled) { background: #6ee89a; }
+        .btn-ghost { border-color: var(--line-2); color: var(--text-2); }
+        .btn-ghost:hover:not(:disabled) { border-color: var(--text-3); color: var(--text); }
+        .btn-danger { border: 1px solid rgba(248, 113, 113, 0.28); color: var(--red); }
+        .btn-danger:hover:not(:disabled) { background: rgba(248, 113, 113, 0.08); border-color: var(--red); }
+        .btn-sm { height: 30px; padding: 0 11px; font-size: 11.5px; border-radius: 7px; }
+        .btn-lg { height: 46px; width: 100%; font-size: 13.5px; border-radius: 9px; }
+        .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+        .icon-btn {
+            width: 30px; height: 30px; display: grid; place-items: center; border-radius: 7px;
+            border: 1px solid var(--line); color: var(--text-3); font-size: 13px;
+            transition: all 0.15s;
+        }
+        .icon-btn:hover { color: var(--text); border-color: var(--line-2); }
+        .icon-btn.on { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+
+        /* ---------- 卡片 ---------- */
+        .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+        .card-head {
+            padding: 14px 16px; border-bottom: 1px solid var(--line);
+            display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        }
+        .card-body { padding: 20px; }
+        .eyebrow {
+            display: block; font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em;
+            color: var(--text-3); text-transform: uppercase; margin-bottom: 9px;
+        }
+        .eyebrow .opt { color: var(--text-3); text-transform: none; letter-spacing: 0; }
+        .mt14 { margin-top: 14px; }
+        .mt18 { margin-top: 18px; }
+        .mt20 { margin-top: 20px; }
+
+        /* ---------- 过滤器 chip ---------- */
+        .chips { display: flex; flex-wrap: wrap; gap: 7px; }
+        .chip {
+            height: 31px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--line);
+            background: var(--surface-2); color: var(--text-2); font-size: 11.5px;
+            display: inline-flex; align-items: center; transition: all 0.15s;
+        }
+        .chip:hover { border-color: var(--line-2); color: var(--text); }
+        .chip.on { border-color: rgba(74, 222, 128, 0.55); color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+        .chip.any { border-style: dashed; color: var(--text-3); }
+        .chip.any:hover { color: var(--text-2); }
+        .chip.any.on { border-style: dashed; color: var(--accent); }
+        .chips-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+        .chips-grid .chip {
+            display: inline-block; height: 31px; line-height: 29px; text-align: left;
+            padding: 0 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
+        }
+
+        .switch {
+            width: 34px; height: 19px; border-radius: 10px; background: var(--surface-3);
+            border: 1px solid var(--line-2); position: relative; flex: none; transition: all 0.15s;
+        }
+        .switch::after {
+            content: ""; position: absolute; width: 11px; height: 11px; border-radius: 50%;
+            background: var(--text-3); top: 3px; left: 3px; transition: all 0.15s;
+        }
+        .switch.on { background: rgba(74, 222, 128, 0.18); border-color: rgba(74, 222, 128, 0.5); }
+        .switch.on::after { background: var(--accent); left: 18px; }
+        .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+        .switch-row .label { font-size: 12.5px; }
+        .switch-row .sub { font-size: 11px; color: var(--text-3); margin-top: 2px; }
+
+        /* 部署卡：分组标题 + 底部钉住的行动按钮 */
+        .deploy-card { display: flex; flex-direction: column; }
+        .deploy-body { flex: 1; display: flex; flex-direction: column; padding: 22px 22px 0; }
+        .cfg-group + .cfg-group { margin-top: 18px; }
+        .cfg-label { display: flex; align-items: center; gap: 9px; margin-bottom: 10px; }
+        .cfg-label b { font-family: var(--mono); font-size: 11px; font-weight: 600; color: var(--accent); opacity: 0.8; }
+        .cfg-label span { font-family: var(--mono); font-size: 11px; letter-spacing: 0.12em; color: var(--text-3); text-transform: uppercase; }
+        .cfg-label i { flex: 1; height: 1px; background: var(--line); margin-left: 2px; }
+        .toggle-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
+        .toggle-card {
+            display: flex; align-items: center; justify-content: space-between; gap: 10px;
+            border: 1px solid var(--line); border-radius: 9px; padding: 11px 12px; background: var(--bg);
+        }
+        .toggle-card .t { font-size: 12.5px; }
+        .toggle-card .s { font-size: 11px; color: var(--text-3); margin-top: 2px; }
+        .deploy-spacer { flex: 1; min-height: 18px; }
+        .deploy-cta { padding: 0 22px 22px; }
+        .lib-row {
+            display: grid; grid-template-columns: minmax(0, 1fr) 84px 22px;
+            gap: 9px; align-items: center; margin-bottom: 7px;
+        }
+        .lib-row:last-child { margin-bottom: 0; }
+        .lib-row .t {
+            font-size: 11.5px; color: var(--text-2);
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .lib-row .bar { height: 4px; border-radius: 2px; background: var(--surface-3); overflow: hidden; }
+        .lib-row .bar i { display: block; height: 100%; border-radius: 2px; background: var(--text-3); }
+        .lib-row b { font-family: var(--mono); font-size: 11px; font-weight: 600; text-align: right; color: var(--text-2); }
+        .lib-row b.zero { color: var(--text-3); opacity: 0.55; }
+
+        /* 雷达图入场：网格淡入 → 多边形从中心展开 → 顶点逐个亮起 → 标签浮现 */
+        .radar-grid { transform-origin: 150px 132px; animation: radarFade 480ms ease-out both; }
+        .radar-data { transform-origin: 150px 132px; animation: radarIn 760ms cubic-bezier(0.22, 1, 0.36, 1) 110ms both; }
+        .radar-dot { transform-box: fill-box; transform-origin: center; animation: radarDot 340ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+        .radar-lbl { animation: radarFade 420ms ease-out both; }
+
+        @keyframes radarFade { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes radarIn {
+            from { transform: scale(0.05); opacity: 0.25; }
+            to { transform: scale(1); opacity: 1; }
+        }
+        @keyframes radarDot {
+            from { transform: scale(0); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .radar-grid, .radar-data, .radar-dot, .radar-lbl { animation: none; }
+        }
+        .panel-card { display: flex; flex-direction: column; min-height: 520px; max-height: calc(100vh - 186px); }
+
+        /* ---------- Tab ---------- */
+        .tabs {
+            display: flex; gap: 2px; padding: 3px; background: var(--surface-2);
+            border-radius: 8px; border: 1px solid var(--line); overflow-x: auto;
+        }
+        .tabs::-webkit-scrollbar { display: none; }
+        .tab {
+            padding: 5px 9px; font-size: 11.5px; color: var(--text-3); border-radius: 6px;
+            white-space: nowrap; transition: all 0.15s;
+        }
+        .tab:hover { color: var(--text-2); }
+        .tab.on { background: var(--surface-3); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-2); }
+
+        /* ---------- 表单 ---------- */
+        .field {
+            width: 100%; background: var(--bg); border: 1px solid var(--line-2); border-radius: 8px;
+            color: var(--text); padding: 11px 13px; font-size: 13px; outline: none;
+            transition: border-color 0.15s, box-shadow 0.15s;
+        }
+        .field::placeholder { color: var(--text-3); font-size: 12.5px; }
+        .field:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.10); }
+        .field.center { text-align: center; font-family: var(--mono); letter-spacing: 0.14em; }
+        .field:disabled { opacity: 0.5; cursor: not-allowed; }
+        .form-error { color: var(--red); font-size: 11.5px; text-align: center; margin-top: 12px; }
+
+        /* ---------- 登录 ---------- */
+        .login-stage {
+            flex: 1; display: grid; place-items: center; padding: 40px 20px; position: relative;
+            background:
+                radial-gradient(600px 300px at 50% 0%, rgba(74, 222, 128, 0.07), transparent 70%),
+                linear-gradient(rgba(34, 42, 54, 0.30) 1px, transparent 1px) 0 0 / 100% 34px,
+                linear-gradient(90deg, rgba(34, 42, 54, 0.30) 1px, transparent 1px) 0 0 / 34px 100%;
+        }
+        .login-card {
+            width: 100%; max-width: 400px; background: var(--surface); border: 1px solid var(--line);
+            border-radius: 14px; padding: 32px 32px 26px; position: relative;
+            box-shadow: 0 40px 90px -40px #000;
+        }
+        .login-card::before {
+            content: ""; position: absolute; inset: 0 0 auto; height: 2px; border-radius: 14px 14px 0 0;
+            background: linear-gradient(90deg, transparent, var(--accent), transparent); opacity: 0.7;
+        }
+        .login-mark {
+            width: 34px; height: 34px; margin: 0 auto 16px; border: 1px solid var(--accent);
+            border-radius: 8px; display: grid; place-items: center; font-family: var(--mono);
+            font-size: 13px; color: var(--accent); background: var(--accent-soft);
+        }
+        .login-title { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; text-align: center; }
+        .login-title em { font-style: normal; color: var(--accent); }
+        .login-desc { text-align: center; font-size: 12px; color: var(--text-3); margin: 7px 0 26px; }
+        .login-foot {
+            margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line);
+            display: flex; align-items: center; justify-content: center; gap: 7px;
+        }
+        .login-foot span { font-family: var(--mono); font-size: 11px; letter-spacing: 0.16em; color: var(--text-3); }
+        .live-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+
+        /* ---------- 指挥中心 ---------- */
+        .console { width: 100%; max-width: 1180px; margin: 0 auto; padding: 26px 22px 22px; flex: 1; }
+        .console-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 18px; gap: 12px; }
+        .console-head h2 { font-size: 19px; font-weight: 750; letter-spacing: -0.01em; }
+        .console-head p { font-size: 12px; color: var(--text-3); margin-top: 4px; }
+        .online {
+            display: inline-flex; align-items: center; gap: 7px; flex: none;
+            font-family: var(--mono); font-size: 11px; color: var(--text-2); letter-spacing: 0.08em;
+            border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; background: var(--surface);
+        }
+        .online .live-dot { width: 5px; height: 5px; }
+
+        .grid-main { display: grid; grid-template-columns: 1.55fr 1fr; gap: 16px; align-items: stretch; }
+
+        .hist-list { display: flex; flex-direction: column; gap: 8px; }
+        .hist-item {
+            display: flex; align-items: center; justify-content: space-between; gap: 10px;
+            padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
+            transition: border-color 0.15s;
+        }
+        .hist-item:hover { border-color: var(--line-2); }
+        .hist-name { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
+        .hist-time { font-family: var(--mono); font-size: 11px; color: var(--text-3); margin-top: 2px; }
+        .hist-right { display: flex; align-items: center; gap: 8px; flex: none; }
+        .link-btn {
+            font-family: var(--mono); font-size: 11px; color: var(--text-3);
+            border: 1px solid var(--line); border-radius: 5px; padding: 3px 7px; transition: all 0.15s;
+        }
+        .link-btn:hover { color: var(--accent); border-color: var(--accent-line); }
+
+        .pill { font-family: var(--mono); font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 5px; }
+        .pill.good { color: var(--accent); background: var(--accent-soft); }
+        .pill.bad { color: var(--red); background: rgba(248, 113, 113, 0.10); }
+        .pill.mid { color: var(--amber); background: rgba(242, 184, 75, 0.10); }
+
+        .stat-strip {
+            display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 16px;
+            border: 1px solid var(--line); border-radius: 10px; background: var(--surface); overflow: hidden;
+        }
+        .stat-cell { padding: 13px 16px; border-right: 1px solid var(--line); }
+        .stat-cell:last-child { border-right: none; }
+        .stat-cell b { display: block; font-family: var(--mono); font-size: 19px; font-weight: 700; line-height: 1.2; }
+        .stat-cell span { font-size: 11px; color: var(--text-3); letter-spacing: 0.04em; }
+
+        .pane-scroll { overflow-y: auto; padding-right: 4px; }
+        .empty { display: flex; flex-direction: column; align-items: center; justify-content: center;
+                 gap: 6px; padding: 34px 0; font-size: 11.5px; color: var(--text-3); text-align: center; }
+        .empty.fill { height: 100%; padding: 0; }
+        .empty b { font-size: 12.5px; color: var(--text-2); font-weight: 600; }
+        .empty .glyph {
+            width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 9px;
+            display: grid; place-items: center; margin-bottom: 6px; color: var(--text-3); font-size: 15px;
+            background: var(--surface-2);
+        }
+
+        .mini-title {
+            font-family: var(--mono); font-size: 11px; letter-spacing: 0.12em; color: var(--text-3);
+            text-transform: uppercase; margin-bottom: 10px;
+        }
+        .box { background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 14px; }
+        .box + .box { margin-top: 12px; }
+
+        .meter { height: 5px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+        .meter i { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width 0.8s ease; }
+        .meter i.warn { background: var(--amber); }
+        .meter i.bad { background: var(--red); }
+        .meter-row { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; }
+        .meter-row .name { font-size: 11.5px; color: var(--text-2); width: 116px; flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .meter-row .track { flex: 1; }
+        .meter-row .val { font-family: var(--mono); font-size: 11px; color: var(--text-3); width: 38px; text-align: right; flex: none; }
+
+        .tag-list { display: flex; flex-wrap: wrap; gap: 6px; }
+        .tag {
+            font-family: var(--mono); font-size: 11px; padding: 3px 8px; border-radius: 5px;
+            border: 1px solid var(--line-2); color: var(--text-2); background: var(--surface-2);
+        }
+        .tag.acc { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+        .tag.mid { color: var(--amber); border-color: rgba(242, 184, 75, 0.28); background: rgba(242, 184, 75, 0.06); }
+        .tag.bad { color: var(--red); border-color: rgba(248, 113, 113, 0.28); background: rgba(248, 113, 113, 0.06); }
+
+        .kv-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; text-align: center; }
+        .kv-grid b { display: block; font-family: var(--mono); font-size: 16px; font-weight: 700; }
+        .kv-grid span { font-size: 11px; color: var(--text-3); }
+
+        .file-input {
+            width: 100%; font-size: 11.5px; color: var(--text-2);
+        }
+        .file-input::file-selector-button {
+            background: var(--surface-3); border: 1px solid var(--line-2); color: var(--text);
+            border-radius: 6px; padding: 6px 10px; margin-right: 10px; font-size: 11.5px; cursor: pointer;
+        }
+        .log-box {
+            background: transparent; border: none; border-radius: 0; padding: 3px 13px 10px;
+            max-height: 300px; overflow-y: auto; font-family: var(--mono); font-size: 11px;
+            color: var(--text-3); line-height: 1.8;
+        }
+
+        /* ---------- 推演台 ---------- */
+        .workbench { width: 100%; max-width: 1440px; margin: 0 auto; padding: 22px; flex: 1; }
+        .wb-head {
+            display: flex; justify-content: space-between; align-items: flex-end; gap: 12px;
+            padding-bottom: 18px; border-bottom: 1px solid var(--line); margin-bottom: 18px;
+        }
+        .wb-head h2 { font-size: 26px; font-weight: 850; letter-spacing: -0.02em; text-transform: uppercase; }
+        .wb-tags { display: flex; gap: 7px; margin-top: 9px; flex-wrap: wrap; }
+        .timer { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+        .timer-bar { flex: 1; height: 3px; border-radius: 2px; background: var(--surface-3); overflow: hidden; }
+        .timer-bar i { display: block; height: 100%; background: var(--accent); transition: width 1s linear, background 0.5s; }
+        .timer-bar i.warn { background: var(--amber); }
+        .timer-bar i.bad { background: var(--red); }
+        .timer-label { font-family: var(--mono); font-size: 11px; color: var(--text-3); letter-spacing: 0.1em; }
+        .timer-txt { font-family: var(--mono); font-size: 12.5px; color: var(--accent); min-width: 52px; text-align: right; }
+        .timer-txt.warn { color: var(--amber); }
+        .timer-txt.bad { color: var(--red); }
+
+        .wb-grid { display: grid; grid-template-columns: 0.85fr 1.15fr; gap: 20px; align-items: start; }
+        .wb-col { min-width: 0; }
+
+        .intel { max-height: calc(100vh - 190px); overflow-y: auto; padding-right: 4px; position: sticky; top: 16px; }
+        .intel-block {
+            border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2);
+            margin-bottom: 8px; overflow: hidden;
+        }
+        .intel-h {
+            padding: 7px 12px 8px; font-family: var(--mono); font-size: 11px; color: var(--text-2);
+            background: var(--surface-3); display: flex; justify-content: space-between; align-items: center;
+            cursor: pointer; list-style: none; user-select: none;
+        }
+        .intel-h::-webkit-details-marker { display: none; }
+        .intel-h b { color: var(--text); font-weight: 600; }
+        .intel-h .chev { color: var(--text-3); transition: transform 0.2s; font-size: 11px; }
+        .intel-block[open] .intel-h .chev { transform: rotate(180deg); }
+        .intel-b {
+            padding: 12px 14px; font-family: var(--mono); font-size: 11px; line-height: 1.85;
+            color: #a6b4c4; white-space: pre-wrap; word-break: break-word;
+            background: var(--kali-bg); border-top: 1px solid var(--line);
+        }
+
+        /* ---------- Kali 终端 ---------- */
+        :root {
+            --kali-bg: #0a0e13;
+            --kali-blue: #2b9fd8;
+            --kali-cyan: #7fd6ff;
+            --kali-green: #4ade80;
+            --kali-magenta: #c79bf2;
+            --kali-comment: #4b5768;
+        }
+        .kterm {
+            border: 1px solid #1d2836; border-radius: 10px; overflow: hidden;
+            background: var(--kali-bg);
+            box-shadow: 0 0 0 1px rgba(43, 159, 216, 0.06), 0 22px 44px -30px #000;
+        }
+        .kterm.sticky { position: sticky; top: 16px; }
+        .kterm-bar {
+            display: flex; align-items: center; gap: 7px; padding: 7px 11px; flex: none;
+            background: linear-gradient(#161d27, #10151d); border-bottom: 1px solid #1d2836;
+        }
+        .kterm-bar i { width: 8px; height: 8px; border-radius: 50%; display: block; flex: none; }
+        .kterm-bar i:nth-child(1) { background: #f2696b; }
+        .kterm-bar i:nth-child(2) { background: #f2c14b; }
+        .kterm-bar i:nth-child(3) { background: #55c26a; }
+        .kterm-title {
+            margin-left: 3px; font-family: var(--mono); font-size: 10.5px; color: #8ea0b5;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .kterm-title b { color: var(--kali-green); font-weight: 600; }
+        .kterm-title em { color: var(--kali-cyan); font-style: normal; }
+        .kterm-title .kat { color: #8593a6; padding: 0 2px; font-size: 11.5px; vertical-align: -1px; }
+        .kterm-hint {
+            margin-left: auto; flex: none; font-family: var(--mono); font-size: 9.5px;
+            letter-spacing: 0.16em; color: #3c4a5c;
+        }
+        .kterm-body { padding: 9px 0 3px; }
+
+        /* Kali 提示符：┌──(<靶机代号>㉿PaperLab)-[~/intel] */
+        .tp { font-family: var(--mono); white-space: pre; }
+        .tp .tr { color: var(--kali-blue); }
+        .tp .u { color: var(--kali-green); font-weight: 600; }
+        .tp .at { color: var(--kali-comment); }
+        .tp .h { color: var(--kali-cyan); font-weight: 600; }
+        .tp .p { color: #dbe6f2; }
+        .tp .d { color: var(--kali-blue); }
+        .tp .cmd { color: #e8eef6; }
+        .tp .arg { color: var(--kali-magenta); }
+
+        /* 情报内容着色 */
+        .tk-h { color: var(--kali-cyan); font-weight: 600; }
+        .tk-rule { color: #243040; }
+        .tk-pmt { color: var(--kali-green); }
+        .tk-cmd { color: #f0f6fc; font-weight: 600; }
+        .tk-flag { color: var(--kali-magenta); }
+        .tk-ok { color: var(--kali-green); font-weight: 600; }
+        .tk-bad { color: #f87171; font-weight: 600; }
+        .tk-warn { color: #f2b84b; font-weight: 600; }
+        .tk-ip { color: var(--kali-cyan); }
+        .tk-port { color: #f2b84b; font-weight: 600; }
+        .tk-key { color: var(--kali-magenta); font-weight: 600; }
+        .tk-quiet { color: #66717f; }
+
+        .intel-pmt {
+            display: flex; flex-direction: column; gap: 0; min-width: 0;
+            font-family: var(--mono); font-size: 11px;
+        }
+        /* 折叠起来时还得知道这节是什么，所以小节名留在右侧，压到最小 */
+        .intel-label {
+            margin-left: auto; margin-right: 9px; max-width: 46%;
+            font-family: var(--mono); font-size: 10px; letter-spacing: 0.05em;
+            color: #8290a3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .pmt-note { font-family: var(--mono); font-size: 11px; color: #7d8c9f; line-height: 1.9; }
+        .intel-pmt .f { color: #c9d6e4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        /* 第一行 ┌──(...)-[~/dir] 比命令行小一号、压暗，视觉主次落在命令行上 */
+        .pmt-l1 {
+            font-family: var(--mono); font-size: 11px; line-height: 1.6;
+            color: #7d8c9f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .pmt-l1 .u { color: #4ade80; }
+        .pmt-l1 .tr { color: #5b9ec9; }
+        .pmt-l1 .h { color: #7fd6ff; }
+        .pmt-l1 .at { color: #8492a4; }
+        .pmt-l1 .d { color: #5fb2dd; }
+        .pmt-l2 {
+            font-family: var(--mono); font-size: 11.5px; line-height: 1.7;
+            display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .pmt-l2 .tr { color: var(--kali-blue); }
+        .pmt-l2 .d { color: var(--kali-blue); }
+        .pmt-l2 .cmd { color: #f0f6fc; font-weight: 600; margin-left: 4px; }
+        .pmt-l2 .arg { color: var(--kali-magenta); margin-left: 5px; }
+        .pmt-l2 .wt { color: #cbd8e6; margin-left: 5px; }
+        .log-box .pmt-l1 { margin-bottom: 1px; }
+        .log-box .pmt-l2 { margin-bottom: 5px; }
+        .intel-term { max-height: calc(100vh - 196px); overflow: hidden; display: flex; flex-direction: column; }
+        .intel-term .intel { max-height: none; overflow-y: auto; padding: 4px 8px 8px; position: static; flex: 1; min-height: 0; }
+        .intel-term .intel-block { background: transparent; border-color: #1a2432; }
+        .intel-term .intel-h { background: #0e141c; border-bottom: 1px solid transparent; }
+        .intel-term .intel-block[open] .intel-h { border-bottom-color: #16202c; }
+        .intel-term .intel-b { background: transparent; border-top: none; padding-top: 8px; }
+
+        .question-card {
+            background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+            padding: 16px; margin-bottom: 12px; transition: border-color 0.2s;
+        }
+        .question-card.active { border-color: var(--accent-line); }
+        .task-q {
+            font-size: 13px; font-weight: 600; line-height: 1.6; padding-left: 11px;
+            border-left: 2px solid var(--accent); margin-bottom: 9px;
+        }
+        .focus {
+            display: inline-block; font-family: var(--mono); font-size: 11px; color: var(--accent);
+            background: var(--accent-soft); padding: 3px 8px; border-radius: 4px; margin-bottom: 11px;
+        }
+        .answer {
+            width: 100%; min-height: 92px; resize: vertical; background: var(--bg);
+            border: 1px solid var(--line-2); border-radius: 7px; padding: 11px 12px;
+            font-family: var(--mono); font-size: 11.5px; color: var(--text); line-height: 1.7;
+            outline: none; transition: border-color 0.15s, box-shadow 0.15s;
+        }
+        .answer::placeholder { color: var(--text-3); }
+        .answer:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.08); }
+        .answer:disabled { opacity: 0.55; cursor: not-allowed; }
+
+        .task-foot { display: flex; align-items: center; gap: 9px; margin-top: 9px; }
+        .hint-btn {
+            font-family: var(--mono); font-size: 11px; color: var(--text-3);
+            border: 1px solid var(--line); border-radius: 5px; padding: 4px 8px; transition: all 0.15s;
+        }
+        .hint-btn:hover:not(:disabled) { color: var(--amber); border-color: rgba(242, 184, 75, 0.4); }
+        .hint-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+        .hintbox {
+            flex: 1; font-size: 11px; color: var(--amber); background: rgba(242, 184, 75, 0.06);
+            border: 1px solid rgba(242, 184, 75, 0.22); border-radius: 6px; padding: 6px 9px; line-height: 1.6;
+        }
+
+        .feedback {
+            border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px;
+            background: var(--surface-2); margin-top: 12px; overflow: hidden;
+        }
+        .feedback.bad { border-left-color: var(--red); }
+        .fb-head {
+            display: flex; justify-content: space-between; align-items: center; padding: 9px 12px;
+            border-bottom: 1px solid var(--line); background: rgba(26, 33, 44, 0.6);
+        }
+        .fb-head b { font-size: 11.5px; font-weight: 600; }
+        .fb-body { padding: 12px; font-size: 12px; color: var(--text-2); line-height: 1.8; }
+        .miss {
+            display: inline-block; font-family: var(--mono); font-size: 11px; color: var(--red);
+            background: rgba(248, 113, 113, 0.08); border: 1px solid rgba(248, 113, 113, 0.22);
+            border-radius: 4px; padding: 2px 7px; margin: 8px 5px 0 0;
+        }
+
+        .draft-toast {
+            display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 10px;
+            background: rgba(74, 222, 128, 0.07); border: 1px solid var(--accent-line);
+            border-radius: 7px; font-family: var(--mono); font-size: 11px; color: var(--accent);
+        }
+
+        /* ---------- 战报 ---------- */
+        .report { margin-top: 26px; }
+        .report-hero {
+            display: grid; grid-template-columns: auto 1fr; gap: 28px; align-items: center;
+            padding: 22px; border: 1px solid var(--line); border-radius: 12px;
+            background: var(--surface); position: relative; overflow: hidden;
+        }
+        .report-hero::after {
+            content: ""; position: absolute; right: -40px; top: -40px; width: 180px; height: 180px;
+            background: radial-gradient(circle, rgba(74, 222, 128, 0.12), transparent 70%);
+        }
+        .score-big {
+            font-family: var(--mono); font-size: 52px; font-weight: 800; line-height: 1;
+            letter-spacing: -0.04em; color: var(--accent); text-align: center;
+        }
+        .score-big small { font-size: 15px; color: var(--text-3); font-weight: 500; letter-spacing: 0; }
+        .score-label {
+            font-family: var(--mono); font-size: 11px; letter-spacing: 0.16em;
+            color: var(--text-3); text-transform: uppercase; margin-top: 7px; text-align: center;
+        }
+        .summary {
+            font-size: 13px; line-height: 1.85; color: var(--text-2);
+            border-left: 2px solid var(--line-2); padding-left: 16px; font-style: italic;
+        }
+        .bar-row { display: grid; grid-template-columns: 44px 1fr 52px; gap: 12px; align-items: center; margin-bottom: 10px; }
+        .bar-row:last-child { margin-bottom: 0; }
+        .bar-row .t { font-family: var(--mono); font-size: 11px; color: var(--text-3); }
+        .bar-track { height: 5px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+        .bar-track i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+        .bar-row b { font-family: var(--mono); font-size: 11px; text-align: right; font-weight: 600; }
+        .report-actions { display: flex; gap: 9px; justify-content: flex-end; margin-top: 16px; flex-wrap: wrap; }
+
+        /* ---------- 遮罩 / 动效 ---------- */
+        .overlay {
+            position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column;
+            align-items: center; justify-content: center; background: rgba(10, 13, 18, 0.9);
+            backdrop-filter: blur(4px);
+        }
+        .spinner {
+            width: 38px; height: 38px; border: 3px solid var(--line-2);
+            border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .overlay-text { margin-top: 16px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.2em; color: var(--text-2); }
+
+        .fade-enter-active, .fade-leave-active { transition: opacity 0.25s ease, transform 0.25s ease; }
+        .fade-enter-from, .fade-leave-to { opacity: 0; transform: translateY(8px); }
+
+        /* ---------- 页脚 ---------- */
+        .cyber-footer { padding: 34px 0 20px; text-align: center; opacity: 0.4; transition: opacity 0.3s; }
         .cyber-footer:hover { opacity: 1; }
-        .footer-content { display: flex; flex-direction: column; gap: 8px; }
-        .terminal-text { font-size: 11px; margin: 0; color: #484f58; }
-        .muted { color: #484f58; }
-        .secret-link { color: #484f58; text-decoration: none; transition: color 0.3s; }
-        .secret-link:hover { color: var(--text-main); text-decoration: underline; }
-        .terminal-link { display: inline-block; text-decoration: none; font-size: 12px; color: #484f58; transition: all 0.3s ease; margin-top: 4px; }
-        .prompt { color: #484f58; margin-right: 6px; transition: color 0.3s; }
-        .cmd { color: #484f58; transition: color 0.3s; }
-        .cursor { display: inline-block; width: 6px; height: 14px; background-color: var(--oscp-green); vertical-align: middle; margin-left: 4px; opacity: 0; }
-        .terminal-link:hover .prompt { color: var(--oscp-green); text-shadow: 0 0 5px var(--oscp-green); }
-        .terminal-link:hover .cmd { color: var(--text-main); }
+        .footer-content { display: flex; flex-direction: column; gap: 7px; align-items: center; }
+        .terminal-text { font-family: var(--mono); font-size: 11px; color: var(--text-3); }
+        .secret-link { color: var(--text-3); transition: color 0.3s; }
+        .secret-link:hover { color: var(--text); text-decoration: underline; }
+        .terminal-link { font-family: var(--mono); font-size: 11px; color: var(--text-3); transition: color 0.3s; line-height: 1.75; display: inline-block; }
+        .terminal-link:hover { color: var(--text-2); }
+        .prompt { color: var(--text-3); margin-right: 6px; }
+        .terminal-link:hover .prompt { color: var(--accent); }
+        .cursor {
+            display: inline-block; width: 6px; height: 12px; background: var(--accent);
+            vertical-align: -1px; margin-left: 4px; opacity: 0;
+        }
         .terminal-link:hover .cursor { animation: blink 1s step-end infinite; }
         @keyframes blink { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
+
+        @media (max-width: 980px) {
+            .grid-main, .wb-grid { grid-template-columns: 1fr; }
+            .intel { position: static; max-height: 340px; }
+            .stat-strip { grid-template-columns: repeat(2, 1fr); }
+            .stat-cell:nth-child(2) { border-right: none; }
+            .stat-cell:nth-child(1), .stat-cell:nth-child(2) { border-bottom: 1px solid var(--line); }
+            .report-hero { grid-template-columns: 1fr; gap: 16px; }
+            .score-big { text-align: left; }
+            .score-label { text-align: left; }
+        }
+        @media (max-width: 640px) {
+            .console, .workbench { padding: 16px 14px; }
+            .topbar { padding: 0 14px; }
+            .brand small { display: none; }
+            .wb-head h2 { font-size: 21px; }
+            .report-hero { padding: 16px; }
+            .kv-grid { grid-template-columns: repeat(2, 1fr); }
+        }
     </style>
 </head>
-<body class="min-h-screen flex flex-col">
-    <div id="app" class="w-full min-h-screen flex flex-col">
+<body>
+    <div id="app" class="app-main">
 
-        <div class="flex-1 flex flex-col">
-            <Transition name="fade" mode="out-in">
+        <Transition name="fade" mode="out-in">
 
-                <!-- 登录页 -->
-                <div v-if="!operatorName" class="flex-1 flex justify-center items-center w-full p-4">
-                    <div class="glass-card p-10 w-full max-w-[420px] shadow-2xl">
-                        <h1 class="text-3xl font-bold text-center mb-2">
-                            <span style="color: var(--oscp-green)">OSCP</span> <span class="text-white">Paper Lab</span>
-                        </h1>
-                        <p class="text-center text-[#8b949e] text-sm mb-10">输入特工代号以接入推演终端。</p>
-                        <div class="mb-4">
-                            <label class="block text-[#8b949e] text-xs mb-2 font-medium">特工代号 (Operator Handle)</label>
-                            <input v-model="tempName" @keyup.enter="login" type="text" class="w-full bg-[#0d1117] border border-[#5cb85c] rounded-md p-3 text-white text-center tracking-widest focus:outline-none focus:ring-1 focus:ring-[#5cb85c]" placeholder="hack3r">
-                        </div>
-                        <div class="mb-6">
-                            <label class="block text-[#8b949e] text-xs mb-2 font-medium">访问口令 <span style="color:#5f6a76">(选填 · Optional)</span></label>
-                            <input v-model="tempPass" @keyup.enter="login" type="password" autocomplete="new-password" class="w-full bg-[#0d1117] border border-[#30363d] rounded-md p-3 text-white text-center tracking-widest focus:outline-none focus:ring-1 focus:ring-[#5cb85c]" placeholder="留空即无需口令">
-                        </div>
-                        <button @click="login" :disabled="loggingIn" class="pro-btn w-full py-3 mb-8 text-sm tracking-wide disabled:opacity-60">
-                            {{ loggingIn ? '正在校验…' : '初始化会话 (Initialize Session)' }}
-                        </button>
-                        <p v-if="loginError" class="text-red-400 text-[11px] text-center -mt-4 mb-6">{{ loginError }}</p>
-                        <div class="border-t border-[#30363d] pt-6 text-center">
-                            <p class="text-[10px] text-[#8b949e] mono uppercase tracking-widest mb-1">SECURE TERMINAL ACCESS</p>
-                        </div>
+            <!-- ================= 登录 ================= -->
+            <div v-if="!operatorName" class="login-stage">
+                <div class="login-card">
+                    <div class="login-mark">&gt;_</div>
+                    <h1 class="login-title"><em>OSCP</em> Paper Lab</h1>
+                    <p class="login-desc">输入特工代号以接入推演终端</p>
+
+                    <label class="eyebrow">Operator Handle</label>
+                    <input v-model="tempName" @keyup.enter="login" type="text"
+                           class="field center" placeholder="hack3r">
+
+                    <label class="eyebrow mt14">访问口令 <span class="opt">（选填）</span></label>
+                    <input v-model="tempPass" @keyup.enter="login" type="password"
+                           autocomplete="new-password" class="field center" placeholder="留空即无需口令">
+
+                    <button @click="login" :disabled="loggingIn" class="btn btn-primary btn-lg mt20">
+                        {{ loggingIn ? '正在校验…' : '初始化会话' }}
+                    </button>
+                    <p v-if="loginError" class="form-error">{{ loginError }}</p>
+
+                    <div class="login-foot">
+                        <span class="live-dot"></span>
+                        <span>SECURE TERMINAL ACCESS</span>
                     </div>
                 </div>
+            </div>
 
-                <!-- 指挥中心（靶机选择页） -->
-                <div v-else-if="!currentLab" class="flex-1 flex justify-center items-center w-full p-4 fade-in">
-                    <div class="w-full max-w-[1000px]">
-                        <div class="flex justify-between items-end mb-6 px-1">
-                            <div>
-                                <h1 class="text-2xl font-bold text-white tracking-wide flex items-center gap-2">
-                                    <span style="color: var(--oscp-green)">OSCP</span> Paper Lab
-                                </h1>
-                                <p class="text-[13px] text-[#8b949e] mt-1">靶机演练控制中心 (Command Center)</p>
-                            </div>
-                            <div class="flex items-center gap-4 mb-1">
-                                <span class="text-xs text-[#8b949e] mono">OP: <span class="text-white font-bold">{{ operatorName }}</span></span>
-                                <!-- Streak 连续打卡 badge -->
-                                <span v-if="streak && streak.streak > 0"
-                                    class="text-[11px] mono px-2 py-0.5 rounded border"
-                                    :class="streak.today ? 'border-[#e3b341]/50 text-[#e3b341] bg-[#e3b341]/5' : 'border-[#30363d] text-[#484f58]'"
-                                    :title="'历史最长: ' + streak.longest + ' 天'">
-                                    🔥 {{ streak.streak }}天
-                                </span>
-                                <button @click="logout" class="text-[11px] px-3 py-1.5 border border-[#30363d] rounded text-[#8b949e] hover:text-white hover:border-[#8b949e] transition">[ 注销 ]</button>
-                            </div>
+            <!-- ================= 指挥中心 ================= -->
+            <div v-else-if="!currentLab" class="app-main">
+                <header class="topbar">
+                    <div class="brand">
+                        <div class="brand-mark">&gt;_</div>
+                        <div>
+                            <b><em>OSCP</em> Paper Lab</b>
+                            <small>COMMAND CENTER</small>
                         </div>
+                    </div>
+                    <div class="topbar-right">
+                        <span v-if="streak && streak.streak > 0" class="streak"
+                              :class="{ off: !streak.today }"
+                              :title="'历史最长: ' + streak.longest + ' 天'">
+                            🔥 {{ streak.streak }} 天
+                        </span>
+                        <span class="op">OP <b>{{ operatorName }}</b></span>
+                        <button @click="logout" class="btn btn-ghost btn-sm">注销</button>
+                    </div>
+                </header>
 
-                        <div class="grid grid-cols-1 md:grid-cols-12 gap-6">
-                            <!-- 左：靶机部署 -->
-                            <div class="md:col-span-7 lg:col-span-8 glass-card p-8 shadow-2xl flex flex-col justify-between">
-                                <div>
-                                    <h2 class="text-lg font-bold text-white mb-2 flex items-center gap-2">
-                                        <span style="color: var(--oscp-green)" class="mono text-base">ls</span> 部署推演靶机
-                                    </h2>
-                                    <p class="text-xs text-[#8b949e] mb-8">设定推演条件，系统将自动盲盒分配情报靶机并切入实战。</p>
-                                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-                                        <div>
-                                            <label class="block text-xs text-[#8b949e] mb-2 font-medium uppercase tracking-wider">系统 (OS)</label>
-                                            <select v-model="filter.os" class="pro-input w-full p-3 text-sm cursor-pointer shadow-inner">
-                                                <option value="">-- 随机任意 --</option>
-                                                <option value="Windows">Windows</option>
-                                                <option value="Linux">Linux</option>
-                                            </select>
-                                        </div>
-                                        <div>
-                                            <label class="block text-xs text-[#8b949e] mb-2 font-medium uppercase tracking-wider">方向 (Domain)</label>
-                                            <select v-model="filter.domain" class="pro-input w-full p-3 text-sm cursor-pointer shadow-inner">
-                                                <option value="">-- 随机任意 --</option>
-                                                <option v-for="d in uniqueDomains" :key="d" :value="d">{{ d }}</option>
-                                            </select>
-                                        </div>
-                                        <div>
-                                            <label class="block text-xs text-[#8b949e] mb-2 font-medium uppercase tracking-wider">难度 (Difficulty)</label>
-                                            <select v-model="filter.difficulty" class="pro-input w-full p-3 text-sm cursor-pointer shadow-inner">
-                                                <option value="">-- 随机任意 --</option>
-                                                <option value="Easy">Easy</option>
-                                                <option value="Medium">Medium</option>
-                                                <option value="Hard">Hard</option>
-                                            </select>
-                                        </div>
-                                    </div>
+                <main class="console">
+                    <div class="console-head">
+                        <div>
+                            <h2>部署推演靶机</h2>
+                            <p>设定条件，系统盲盒分配情报靶机</p>
+                        </div>
+                        <span class="online"><i class="live-dot"></i>{{ labs.length }} LABS</span>
+                    </div>
 
-                                    <!-- 已做靶机开关 -->
-                                    <div class="flex items-center justify-between px-1 mb-4">
-                                        <div class="flex items-center gap-2">
-                                            <span class="text-[11px] text-[#8b949e]">排除已做靶机</span>
-                                            <span class="text-[10px] mono text-[#484f58]">( {{ doneLabIds.size }} / {{ labs.length }} 已完成 )</span>
-                                        </div>
-                                        <button @click="filter.excludeDone = !filter.excludeDone"
-                                            class="relative inline-flex h-5 w-9 items-center rounded-full transition-colors"
-                                            :class="filter.excludeDone ? 'bg-[#3b533b] border border-[#5cb85c]' : 'bg-[#21262d] border border-[#30363d]'">
-                                            <span class="inline-block h-3 w-3 transform rounded-full bg-white transition-transform shadow"
-                                                :class="filter.excludeDone ? 'translate-x-5' : 'translate-x-1'"></span>
-                                        </button>
-                                    </div>
-
-                                    <!-- 限时模式 -->
-                                    <div class="p-4 bg-[#0d1117] border border-[#30363d] rounded-lg mb-6">
-                                        <div class="flex items-center justify-between mb-3">
-                                            <div>
-                                                <span class="text-xs font-bold text-white">限时推演模式</span>
-                                                <span class="ml-2 text-[10px] text-[#8b949e] mono">[ TIMED MODE ]</span>
-                                            </div>
-                                            <button @click="timedMode.enabled = !timedMode.enabled"
-                                                class="relative inline-flex h-5 w-9 items-center rounded-full transition-colors"
-                                                :class="timedMode.enabled ? 'bg-[#3b533b] border border-[#5cb85c]' : 'bg-[#21262d] border border-[#30363d]'">
-                                                <span class="inline-block h-3 w-3 transform rounded-full bg-white transition-transform shadow"
-                                                    :class="timedMode.enabled ? 'translate-x-5' : 'translate-x-1'"></span>
-                                            </button>
-                                        </div>
-                                        <div v-if="timedMode.enabled" class="flex gap-2 mt-2">
-                                            <span class="text-[11px] text-[#8b949e] self-center">每题限时：</span>
-                                            <button v-for="t in [5,10,15]" :key="t" @click="timedMode.minutesPerQ = t"
-                                                class="px-3 py-1 text-[11px] rounded border transition"
-                                                :class="timedMode.minutesPerQ === t ? 'border-[#5cb85c] text-[#5cb85c] bg-[#5cb85c]/10' : 'border-[#30363d] text-[#8b949e] hover:border-[#8b949e]'">
-                                                {{ t }} 分钟
-                                            </button>
-                                        </div>
+                    <div class="grid-main">
+                        <!-- 左：部署 -->
+                        <section class="card deploy-card">
+                            <div class="deploy-body">
+                                <div class="cfg-group">
+                                    <div class="cfg-label"><b>01</b><span>System</span><i></i></div>
+                                    <div class="chips">
+                                        <button class="chip any" :class="{on: !filter.os}" @click="filter.os = ''">任意</button>
+                                        <button class="chip" :class="{on: filter.os === 'Linux'}" @click="filter.os = 'Linux'">Linux</button>
+                                        <button class="chip" :class="{on: filter.os === 'Windows'}" @click="filter.os = 'Windows'">Windows</button>
                                     </div>
                                 </div>
-                                <div>
-                                    <button @click="generateRandomLab" class="pro-btn w-full py-4 text-sm tracking-widest shadow-lg font-bold">开始随机匹配靶机</button>
-                                    <div v-if="matchError" class="mt-4 text-center text-red-400 text-xs py-2 bg-[#2d1114] border border-[#7a2c35] rounded font-medium">
-                                        [!] 未找到符合条件的靶机，请尝试放宽筛选条件。
+
+                                <div class="cfg-group">
+                                    <div class="cfg-label"><b>02</b><span>Domain</span><i></i></div>
+                                    <div class="chips-grid">
+                                        <button class="chip any" :class="{on: !filter.domain}" @click="filter.domain = ''">任意方向</button>
+                                        <button v-for="d in uniqueDomains" :key="d" class="chip" :title="d"
+                                                :class="{on: filter.domain === d}" @click="filter.domain = d">{{ d }}</button>
                                     </div>
                                 </div>
+
+                                <div class="cfg-group">
+                                    <div class="cfg-label"><b>03</b><span>Difficulty</span><i></i></div>
+                                    <div class="chips">
+                                        <button class="chip any" :class="{on: !filter.difficulty}" @click="filter.difficulty = ''">任意</button>
+                                        <button class="chip" :class="{on: filter.difficulty === 'Easy'}" @click="filter.difficulty = 'Easy'">Easy</button>
+                                        <button class="chip" :class="{on: filter.difficulty === 'Medium'}" @click="filter.difficulty = 'Medium'">Medium</button>
+                                        <button class="chip" :class="{on: filter.difficulty === 'Hard'}" @click="filter.difficulty = 'Hard'">Hard</button>
+                                    </div>
+                                </div>
+
+                                <div class="toggle-grid">
+                                    <div class="toggle-card">
+                                        <div>
+                                            <div class="t">排除已做</div>
+                                            <div class="s mono">{{ doneLabIds.size }} / {{ labs.length }}</div>
+                                        </div>
+                                        <button class="switch" :class="{on: filter.excludeDone}"
+                                                @click="filter.excludeDone = !filter.excludeDone"></button>
+                                    </div>
+                                    <div class="toggle-card">
+                                        <div>
+                                            <div class="t">限时推演</div>
+                                            <div class="s">超时自动提交</div>
+                                        </div>
+                                        <button class="switch" :class="{on: timedMode.enabled}"
+                                                @click="timedMode.enabled = !timedMode.enabled"></button>
+                                    </div>
+                                </div>
+
+                                <div v-if="timedMode.enabled" class="chips" style="margin-top:10px">
+                                    <button v-for="t in [5,10,15]" :key="t" class="chip"
+                                            :class="{on: timedMode.minutesPerQ === t}"
+                                            @click="timedMode.minutesPerQ = t">每题 {{ t }} 分钟</button>
+                                </div>
+
+                                <div class="box" style="margin-top:16px">
+                                    <div class="mini-title">靶机库分布</div>
+                                    <div v-for="d in uniqueDomains" :key="'lib-' + d" class="lib-row">
+                                        <span class="t">{{ d }}</span>
+                                        <span class="bar">
+                                            <i :style="{ width: (labs.filter(l => l.domain === d).length / (labs.length || 1) * 100) + '%' }"></i>
+                                        </span>
+                                        <b :class="{zero: labs.filter(l => l.domain === d).length === 0}">{{ labs.filter(l => l.domain === d).length }}</b>
+                                    </div>
+                                </div>
+
+                                <div class="deploy-spacer"></div>
                             </div>
 
-                            <!-- 右：信息面板（历史 / 统计 / 错题本 / 复盘 / 上传） -->
-                            <div class="md:col-span-5 lg:col-span-4 glass-card p-6 shadow-2xl flex flex-col" style="min-height:400px; max-height:620px;">
-                                <!-- Tab 切换 -->
-                                <div class="flex gap-1 mb-4 border-b border-[#30363d] pb-3">
-                                    <button v-for="tab in ['history','stats','bookmarks','sm2','leaderboard','upload','account']" :key="tab"
-                                        @click="dashTab = tab"
-                                        class="tab-btn" :class="dashTab === tab ? 'active' : ''">
-                                        {{ tab === 'history' ? '战报' : tab === 'stats' ? '统计' : tab === 'bookmarks' ? '错题本' : tab === 'sm2' ? '复盘' : tab === 'leaderboard' ? '排行榜' : tab === 'upload' ? '上传' : '账号' }}
+                            <div class="deploy-cta">
+                                <button @click="generateRandomLab" class="btn btn-primary btn-lg">
+                                    随机匹配靶机 →
+                                </button>
+                                <div v-if="matchError" class="form-error" style="margin-top:14px">
+                                    [!] 未找到符合条件的靶机，请尝试放宽筛选条件。
+                                </div>
+                            </div>
+                        </section>
+
+                        <!-- 右：档案 -->
+                        <section class="card panel-card">
+                            <div class="card-head">
+                                <div class="tabs">
+                                    <button v-for="tab in ['history','stats','bookmarks','sm2','leaderboard']" :key="tab"
+                                            @click="dashTab = tab" class="tab" :class="{ on: dashTab === tab }">
+                                        {{ tab === 'history' ? '战报' : tab === 'stats' ? '数据' : tab === 'bookmarks' ? '错题' : tab === 'sm2' ? '复盘' : '排行' }}
                                     </button>
                                 </div>
-
-                                <!-- 历史战报 -->
-<!-- 账号（代号口令）-->
-                                <div v-if="dashTab === 'account'" class="flex-1 overflow-y-auto custom-scroll space-y-4">
-                                    <div class="bg-[#0d1117] border border-[#30363d] rounded-lg p-4 space-y-3">
-                                        <div class="text-[10px] text-[#8b949e] uppercase tracking-wider font-bold">代号口令</div>
-                                        <div class="text-[11px] text-[#8b949e] leading-relaxed">
-                                            当前代号 <span class="text-white mono">{{ operatorName }}</span>，
-                                            状态：<span :class="operatorProtected ? 'text-[#5cb85c]' : 'text-[#8b949e]'">{{ operatorProtected ? '已启用口令保护' : '未设口令，任何知道代号的人都能用' }}</span>
-                                        </div>
-                                        <div class="text-[10px] text-[#8b949e]">设置后，用这个代号登录必须先输入口令。留空并保存 = 取消保护。</div>
-                                        <div v-if="operatorProtected" class="flex gap-2 items-center">
-                                            <input v-model="pwdCurrent" type="password" autocomplete="off" placeholder="当前口令" class="pro-input text-[11px] px-2 py-1.5 flex-1">
-                                        </div>
-                                        <div class="flex gap-2 items-center">
-                                            <input v-model="pwdNew" type="password" autocomplete="new-password" placeholder="新口令（至少 4 位，留空=取消保护）" class="pro-input text-[11px] px-2 py-1.5 flex-1">
-                                            <button @click="saveOperatorPassword" :disabled="pwdBusy" class="pro-btn px-3 py-1.5 text-[11px] disabled:opacity-60">{{ pwdBusy ? '保存中…' : '保存' }}</button>
-                                        </div>
-                                        <div v-if="pwdMsg" class="text-[11px]" :class="pwdErr ? 'text-red-400' : 'text-[#5cb85c]'">{{ pwdMsg }}</div>
-                                    </div>
+                                <div style="display:flex; gap:5px; flex:none">
+                                    <button class="icon-btn" :class="{on: dashTab === 'upload'}"
+                                            @click="dashTab = 'upload'" title="上传裂变">↑</button>
+                                    <button class="icon-btn" :class="{on: dashTab === 'account'}"
+                                            @click="dashTab = 'account'" title="账号口令">⚙</button>
                                 </div>
-                                <div v-else-if="dashTab === 'history'" class="flex-1 overflow-y-auto space-y-3 custom-scroll">
-                                    <div v-for="item in history" :key="item.id" class="p-3 bg-[#0d1117] border border-[#30363d] rounded flex flex-col gap-1 hover:border-[#8b949e] transition">
-                                        <div class="flex justify-between items-center">
-                                            <span class="text-xs font-bold text-white uppercase">{{ item.lab_id }}</span>
-                                            <span :class="['text-[10px] px-2 py-0.5 rounded font-mono font-bold', item.avg_score >= 7 ? 'text-[#5cb85c] bg-[#5cb85c]/10' : 'text-red-400 bg-red-400/10']">{{ item.avg_score }} PT</span>
-                                        </div>
-                                        <div class="flex justify-between items-center">
-                                            <div class="text-[10px] text-[#8b949e] mono">{{ item.timestamp }}</div>
-                                            <button @click="retryLab(item.lab_id)"
-                                                class="text-[10px] px-2 py-0.5 border border-[#30363d] rounded text-[#484f58] hover:border-[#5cb85c] hover:text-[#5cb85c] transition mono">
-                                                ↺ 重做
-                                            </button>
+                            </div>
+
+                            <div class="card-body pane-scroll" style="flex:1; min-height:0; padding:14px 16px">
+
+                                <!-- 战报 -->
+                                <div v-if="dashTab === 'history'" style="height:100%">
+                                    <div v-if="history.length === 0" class="empty fill">
+                                        <div class="glyph">▤</div>
+                                        <b>暂无推演记录</b>
+                                        <span>完成一次推演后，战报会出现在这里</span>
+                                    </div>
+                                    <div v-else class="hist-list">
+                                        <div v-for="item in history" :key="item.id" class="hist-item">
+                                            <div>
+                                                <div class="hist-name">{{ item.lab_id }}</div>
+                                                <div class="hist-time">{{ item.timestamp }}</div>
+                                            </div>
+                                            <div class="hist-right">
+                                                <span class="pill" :class="item.avg_score >= 7 ? 'good' : 'bad'">{{ item.avg_score }} PT</span>
+                                                <button @click="retryLab(item.lab_id)" class="link-btn">↺ 重做</button>
+                                            </div>
                                         </div>
                                     </div>
-                                    <div v-if="history.length === 0" class="h-full flex flex-col items-center justify-center text-xs text-[#8b949e] opacity-50 pt-10">暂无推演记录</div>
-                                    <div v-if="history.length < historyTotal" class="text-center pt-2">
-                                        <button @click="loadMoreHistory" class="text-[11px] text-[#8b949e] hover:text-white border border-[#30363d] rounded px-3 py-1 transition">加载更多</button>
+                                    <div v-if="history.length < historyTotal" style="text-align:center; padding-top:12px">
+                                        <button @click="loadMoreHistory" class="link-btn">加载更多 ↓</button>
                                     </div>
                                 </div>
 
-                                <!-- 统计面板 -->
-                                <div v-else-if="dashTab === 'stats'" class="flex-1 overflow-y-auto custom-scroll space-y-4">
-<!-- 学习路径 -->
-                                      <div v-if="learningPath" class="bg-[#0d1117] border border-[#30363d] rounded-lg p-4">
-                                          <div class="text-[10px] text-[#8b949e] uppercase tracking-wider mb-3 font-bold">学习路径</div>
-                                          <div class="space-y-2.5">
-                                              <div v-for="st in learningPath.stages" :key="st.key" class="flex items-center gap-3">
-                                                  <span class="text-[11px] w-40 shrink-0" :class="st.status === 'mastered' ? 'text-[#5cb85c]' : st.status === 'weak' ? 'text-red-400' : 'text-[#8b949e]'">{{ st.name }}</span>
-                                                  <span class="flex-1 h-1.5 bg-[#21262d] rounded-full overflow-hidden">
-                                                      <span class="block h-full rounded-full" :class="st.status === 'mastered' ? 'bg-[#5cb85c]' : st.status === 'weak' ? 'bg-red-400' : 'bg-[#e3b341]'" :style="{ width: ((st.mastery || 0) * 100) + '%' }"></span>
-                                                  </span>
-                                                  <span class="text-[10px] w-14 text-right mono text-[#8b949e]">{{ st.mastery === null ? '未开始' : Math.round(st.mastery * 100) + '%' }}</span>
-                                              </div>
-                                          </div>
-                                          <div v-if="learningPath.actions && learningPath.actions.length" class="mt-3 pt-3 border-t border-[#21262d] space-y-1">
-                                              <div v-for="(a, i) in learningPath.actions" :key="i" class="text-[11px] text-[#c9d1d9] leading-relaxed">· {{ a }}</div>
-                                          </div>
-                                      </div>
-                                    <div v-if="!stats" class="flex items-center justify-center pt-10 text-xs text-[#8b949e] opacity-50">加载中...</div>
-                                    <div v-else-if="stats.total === 0" class="flex items-center justify-center pt-10 text-xs text-[#8b949e] opacity-50">暂无统计数据</div>
+                                <!-- 数据 -->
+                                <div v-else-if="dashTab === 'stats'">
+                                    <div v-if="!stats" class="empty">加载中…</div>
+                                    <div v-else-if="stats.total === 0" class="empty">
+                                        <b>暂无统计数据</b>
+                                        <span>至少完成一次推演</span>
+                                    </div>
                                     <div v-else>
-                                        <!-- 总体 -->
-                                        <div class="flex gap-4 mb-2">
-                                            <div class="flex-1 bg-[#0d1117] border border-[#30363d] rounded p-3 text-center">
-                                                <div class="text-2xl font-bold" :class="stats.avg_score >= 7 ? 'text-[#5cb85c]' : 'text-red-400'">{{ stats.avg_score }}</div>
-                                                <div class="text-[10px] text-[#8b949e] mt-1 mono uppercase">全局平均分</div>
+                                        <div style="display:flex; gap:10px; margin-bottom:12px">
+                                            <div class="box" style="text-align:center; flex:1">
+                                                <b class="mono" style="font-size:24px"
+                                                   :class="stats.avg_score >= 7 ? 'acc' : stats.avg_score >= 5 ? 'amber' : 'red'">{{ stats.avg_score }}</b>
+                                                <div style="font-size: 11px; color:var(--text-3); margin-top:2px">全局平均分</div>
                                             </div>
-                                            <div class="flex-1 bg-[#0d1117] border border-[#30363d] rounded p-3 text-center">
-                                                <div class="text-2xl font-bold text-white">{{ stats.total }}</div>
-                                                <div class="text-[10px] text-[#8b949e] mt-1 mono uppercase">总推演次数</div>
+                                            <div class="box" style="text-align:center; flex:1; margin-top:0">
+                                                <b class="mono" style="font-size:24px">{{ stats.total }}</b>
+                                                <div style="font-size: 11px; color:var(--text-3); margin-top:2px">总推演次数</div>
                                             </div>
                                         </div>
 
-                                    <!-- 技能雷达图 -->
-                                    <div v-if="stats.domain_stats.length >= 3" class="mt-4">
-                                        <!-- 生成成本 -->
-                                      <div v-if="genStats && genStats.total > 0" class="bg-[#0d1117] border border-[#30363d] rounded-lg p-4">
-                                          <div class="text-[10px] text-[#8b949e] uppercase tracking-wider mb-3 font-bold">生成成本</div>
-                                          <div class="grid grid-cols-4 gap-2 text-center">
-                                              <div><div class="text-lg font-bold text-white">{{ genStats.total }}</div><div class="text-[9px] text-[#8b949e] mono">总生成</div></div>
-                                              <div><div class="text-lg font-bold text-white">{{ Math.round(genStats.success_rate * 100) }}%</div><div class="text-[9px] text-[#8b949e] mono">成功率</div></div>
-                                              <div><div class="text-lg font-bold text-white">{{ (genStats.avg_elapsed_ms / 1000).toFixed(1) }}s</div><div class="text-[9px] text-[#8b949e] mono">平均耗时</div></div>
-                                              <div><div class="text-lg font-bold text-white">{{ (genStats.total_tokens / 1000).toFixed(0) }}k</div><div class="text-[9px] text-[#8b949e] mono">总 token</div></div>
-                                          </div>
-                                      </div>
-<div class="text-[10px] text-[#8b949e] uppercase tracking-wider mb-3 font-bold">技能雷达图</div>
-                                        <div class="flex justify-center">
-                                            <svg :viewBox="'-130 -120 260 250'" width="100%" style="max-width:260px" xmlns="http://www.w3.org/2000/svg">
-                                                <!-- 背景网格 -->
-                                                <g v-for="level in [0.25, 0.5, 0.75, 1.0]" :key="level">
-                                                    <polygon
-                                                        :points="radarGridPoints(Math.min(stats.domain_stats.length, 7), level, 100)"
-                                                        fill="none" stroke="#30363d" stroke-width="0.8"/>
-                                                </g>
-                                                <!-- 轴线 -->
-                                                <line v-for="(d, i) in radarDomains" :key="'axis-'+i"
-                                                    x1="0" y1="0"
-                                                    :x2="radarPt(i, radarDomains.length, 1, 100).x"
-                                                    :y2="radarPt(i, radarDomains.length, 1, 100).y"
-                                                    stroke="#30363d" stroke-width="0.8"/>
-                                                <!-- 数据面 -->
-                                                <polygon
-                                                    :points="radarDataPoints(radarDomains, 100)"
-                                                    fill="#5cb85c" fill-opacity="0.15" stroke="#5cb85c" stroke-width="1.5"/>
-                                                <!-- 数据点 -->
-                                                <circle v-for="(d, i) in radarDomains" :key="'pt-'+i"
-                                                    :cx="radarPt(i, radarDomains.length, d.avg_score / 10, 100).x"
-                                                    :cy="radarPt(i, radarDomains.length, d.avg_score / 10, 100).y"
-                                                    r="3" fill="#5cb85c"/>
-                                                <!-- 标签 -->
-                                                <text v-for="(d, i) in radarDomains" :key="'lbl-'+i"
-                                                    :x="radarPt(i, radarDomains.length, 1, 118).x"
-                                                    :y="radarPt(i, radarDomains.length, 1, 118).y"
-                                                    text-anchor="middle" dominant-baseline="middle"
-                                                    font-size="7.5" fill="#8b949e">
-                                                    {{ d.domain.length > 10 ? d.domain.split(' ').map(w=>w[0]).join('') : d.domain }}
-                                                </text>
-                                            </svg>
-                                        </div>
-                                    </div>
-
-                                        <!-- Domain 薄弱项 -->
-                                        <div v-if="stats.domain_stats.length" class="mt-3">
-                                            <div class="text-[10px] text-[#8b949e] uppercase tracking-wider mb-2 font-bold">Domain 表现</div>
-                                            <div v-for="d in stats.domain_stats" :key="d.domain" class="mb-2">
-                                                <div class="flex justify-between text-[11px] mb-1">
-                                                    <span class="text-[#c9d1d9]">{{ d.domain }}</span>
-                                                    <span class="mono" :class="d.avg_score >= 7 ? 'text-[#5cb85c]' : 'text-red-400'">{{ d.avg_score }}</span>
-                                                </div>
-                                                <div class="h-1.5 bg-[#21262d] rounded-full overflow-hidden">
-                                                    <div class="stat-bar h-full" :class="d.avg_score >= 7 ? 'bg-[#5cb85c]' : 'bg-red-500'" :style="{width: (d.avg_score*10)+'%'}"></div>
+                                        <div v-if="learningPath" class="box" style="margin-top:12px">
+                                            <div class="mini-title">学习路径</div>
+                                            <div style="display:flex; flex-direction:column; gap:8px">
+                                                <div v-for="st in learningPath.stages" :key="st.key" class="meter-row" style="margin-bottom:0">
+                                                    <span class="name"
+                                                          :class="st.status === 'mastered' ? '' : st.status === 'weak' ? 'red' : 'dim'"
+                                                          :style="st.status === 'mastered' ? 'color:var(--accent)' : ''">{{ st.name }}</span>
+                                                    <span class="track meter">
+                                                        <i :class="st.status === 'mastered' ? '' : st.status === 'weak' ? 'bad' : 'warn'"
+                                                           :style="{ width: ((st.mastery || 0) * 100) + '%' }"></i>
+                                                    </span>
+                                                    <span class="val">{{ st.mastery === null ? '—' : Math.round(st.mastery * 100) + '%' }}</span>
                                                 </div>
                                             </div>
+                                            <div v-if="learningPath.actions && learningPath.actions.length"
+                                                 style="margin-top:10px; padding-top:10px; border-top:1px solid var(--line)">
+                                                <div v-for="(a, i) in learningPath.actions" :key="i"
+                                                     style="font-size:11px; color:var(--text-2); line-height:1.7">· {{ a }}</div>
+                                            </div>
                                         </div>
 
-                                        <!-- 最弱技术标签 -->
-                                        <div v-if="stats.tag_stats.length" class="mt-3">
-                                            <div class="text-[10px] text-[#8b949e] uppercase tracking-wider mb-2 font-bold">技能薄弱点 (最低分标签)</div>
-                                            <div class="flex flex-wrap gap-1.5">
-                                                <span v-for="t in stats.tag_stats.slice(0,6)" :key="t.tag"
-                                                    class="text-[10px] px-2 py-0.5 rounded mono border"
-                                                    :class="t.avg_score >= 7 ? 'border-[#30363d] text-[#8b949e]' : 'border-[#7a2c35] text-red-400 bg-red-400/5'">
+                                        <div v-if="genStats && genStats.total > 0" class="box" style="margin-top:12px">
+                                            <div class="mini-title">生成成本</div>
+                                            <div class="kv-grid">
+                                                <div><b>{{ genStats.total }}</b><span>总生成</span></div>
+                                                <div><b>{{ Math.round(genStats.success_rate * 100) }}%</b><span>成功率</span></div>
+                                                <div><b>{{ (genStats.avg_elapsed_ms / 1000).toFixed(1) }}s</b><span>平均耗时</span></div>
+                                                <div><b>{{ (genStats.total_tokens / 1000).toFixed(0) }}k</b><span>总 token</span></div>
+                                            </div>
+                                        </div>
+
+                                        <div v-if="stats.domain_stats.length >= 3" class="box" style="margin-top:12px">
+                                            <div class="mini-title">技能雷达图</div>
+                                            <div style="display:flex; justify-content:center">
+                                                <svg v-bind="{ viewBox: '-150 -132 300 268' }" width="100%" style="max-width:300px"
+                                                     xmlns="http://www.w3.org/2000/svg">
+                                                    <g v-for="level in [0.25, 0.5, 0.75, 1.0]" :key="level" class="radar-grid">
+                                                        <polygon :points="radarGridPoints(Math.min(stats.domain_stats.length, 7), level, 100)"
+                                                                 fill="none" stroke="#2c3644" stroke-width="0.8"/>
+                                                    </g>
+                                                    <!-- 刻度：让「离中心多远」有参照，否则形状没有意义 -->
+                                                    <text v-for="lv in [25, 50, 75, 100]" :key="'sc-' + lv" class="radar-lbl"
+                                                          x="5" :y="-lv + 2.5" font-size="6.5" fill="#4a5462"
+                                                          :style="{ animationDelay: '420ms' }"
+                                                          stroke="#0d1117" stroke-width="2.5" paint-order="stroke">{{ lv / 10 }}</text>
+                                                    <line v-for="(d, i) in radarDomains" :key="'axis-' + i" class="radar-grid"
+                                                          x1="0" y1="0"
+                                                          :x2="radarPt(i, radarDomains.length, 1, 100).x"
+                                                          :y2="radarPt(i, radarDomains.length, 1, 100).y"
+                                                          stroke="#2c3644" stroke-width="0.8"/>
+                                                    <polygon :points="radarDataPoints(radarDomains, 100)" class="radar-data"
+                                                             fill="#4ade80" fill-opacity="0.13" stroke="#4ade80" stroke-width="1.4"/>
+                                                    <circle v-for="(d, i) in radarDomains" :key="'pt-' + i" class="radar-dot"
+                                                            :cx="radarPt(i, radarDomains.length, d.avg_score / 10, 100).x"
+                                                            :cy="radarPt(i, radarDomains.length, d.avg_score / 10, 100).y"
+                                                            r="3"
+                                                            :style="{ animationDelay: (760 + i * 70) + 'ms' }"
+                                                            :fill="d.avg_score >= 7 ? '#4ade80' : d.avg_score >= 5 ? '#f2b84b' : '#f87171'"/>
+                                                    <!-- 标签：中文名 + 分数，颜色与 DOMAIN 表现条一致 -->
+                                                    <text v-for="(d, i) in radarDomains" :key="'lbl-' + i" class="radar-lbl"
+                                                          :x="radarPt(i, radarDomains.length, 1, 116).x"
+                                                          :y="radarPt(i, radarDomains.length, 1, 116).y - 3"
+                                                          :style="{ animationDelay: (900 + i * 50) + 'ms' }"
+                                                          text-anchor="middle" dominant-baseline="middle"
+                                                          font-size="9.5" font-weight="600"
+                                                          :fill="d.avg_score >= 7 ? '#4ade80' : d.avg_score >= 5 ? '#f2b84b' : '#f87171'">
+                                                        {{ labelOf(d.domain) }}
+                                                    </text>
+                                                    <text v-for="(d, i) in radarDomains" :key="'val-' + i" class="radar-lbl"
+                                                          :x="radarPt(i, radarDomains.length, 1, 116).x"
+                                                          :y="radarPt(i, radarDomains.length, 1, 116).y + 8"
+                                                          :style="{ animationDelay: (940 + i * 50) + 'ms' }"
+                                                          text-anchor="middle" dominant-baseline="middle"
+                                                          font-size="8" fill="#79838f">
+                                                        {{ d.avg_score.toFixed(1) }}
+                                                    </text>
+                                                </svg>
+                                            </div>
+                                            <div style="display:flex; justify-content:center; flex-wrap:wrap; gap:10px 16px;
+                                                        margin-top:4px; font-size:11px; color:var(--text-3)">
+                                                <span>强项
+                                                    <b :class="stats.domain_stats[stats.domain_stats.length - 1].avg_score >= 7 ? 'acc' : 'amber'">{{ labelOf(stats.domain_stats[stats.domain_stats.length - 1].domain) }}
+                                                        {{ stats.domain_stats[stats.domain_stats.length - 1].avg_score.toFixed(1) }}</b>
+                                                </span>
+                                                <span>弱项
+                                                    <b :class="stats.domain_stats[0].avg_score >= 5 ? 'amber' : 'red'">{{ labelOf(stats.domain_stats[0].domain) }}
+                                                        {{ stats.domain_stats[0].avg_score.toFixed(1) }}</b>
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        <div v-if="stats.domain_stats.length" class="box" style="margin-top:12px">
+                                            <div class="mini-title">Domain 表现</div>
+                                            <div v-for="d in stats.domain_stats" :key="d.domain">
+                                                <div class="between" style="margin-bottom:5px">
+                                                    <span style="font-size:11.5px; color:var(--text-2)">{{ d.domain }}</span>
+                                                    <span class="mono" style="font-size:10.5px"
+                                                          :class="d.avg_score >= 7 ? 'acc' : d.avg_score >= 5 ? 'amber' : 'red'">{{ d.avg_score.toFixed(1) }}</span>
+                                                </div>
+                                                <div class="meter" style="margin-bottom:9px">
+                                                    <i :class="d.avg_score >= 7 ? '' : d.avg_score >= 5 ? 'warn' : 'bad'" :style="{ width: (d.avg_score * 10) + '%' }"></i>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div v-if="stats.tag_stats.length" class="box" style="margin-top:12px">
+                                            <div class="mini-title">技能薄弱点</div>
+                                            <div class="tag-list">
+                                                <span v-for="t in stats.tag_stats.slice(0, 6)" :key="t.tag"
+                                                      class="tag" :class="t.avg_score >= 7 ? 'acc' : t.avg_score >= 5 ? 'mid' : 'bad'">
                                                     {{ t.tag }} {{ t.avg_score }}
                                                 </span>
                                             </div>
@@ -400,344 +973,403 @@
                                     </div>
                                 </div>
 
-                                <!-- 错题本 -->
-                                <div v-else-if="dashTab === 'bookmarks'" class="flex-1 overflow-y-auto custom-scroll space-y-3">
-                                    <!-- 头部：计数 + 导出按钮 -->
-                                    <div v-if="bookmarks.length > 0" class="flex justify-between items-center pb-2 border-b border-[#30363d] mb-1">
-                                        <span class="text-[10px] text-[#8b949e] mono">共 {{ bookmarks.length }} 条错题</span>
-                                        <button @click="exportBookmarks"
-                                            class="text-[10px] px-2.5 py-1 border border-[#30363d] rounded text-[#8b949e] hover:border-[#5cb85c] hover:text-[#5cb85c] transition mono">
-                                            ↓ 导出 Markdown
-                                        </button>
+                                <!-- 错题 -->
+                                <div v-else-if="dashTab === 'bookmarks'">
+                                    <div v-if="bookmarks.length === 0" class="empty">
+                                        <b>错题本还是空的</b>
+                                        <span>交卷后把漏掉的关键点收藏进来</span>
                                     </div>
-                                    <div v-for="bm in bookmarks" :key="bm.id"
-                                        class="p-3 bg-[#0d1117] border border-[#30363d] rounded hover:border-[#8b949e] transition">
-                                        <div class="flex justify-between items-start gap-2">
-                                            <span class="text-[11px] text-white leading-relaxed flex-1">{{ bm.question_text }}</span>
-                                            <button @click="deleteBookmark(bm.id)" class="text-[10px] text-[#484f58] hover:text-red-400 transition flex-shrink-0 mt-0.5">✕</button>
+                                    <div v-else>
+                                        <div class="between" style="padding-bottom:8px; border-bottom:1px solid var(--line); margin-bottom:10px">
+                                            <span class="mono dim" style="font-size: 11px">共 {{ bookmarks.length }} 条</span>
+                                            <button @click="exportBookmarks" class="link-btn">↓ 导出 Markdown</button>
                                         </div>
-                                        <div class="text-[10px] text-[#5cb85c] mono mt-1">{{ bm.lab_id }}</div>
-                                        <div class="flex flex-wrap gap-1 mt-2">
-                                            <span v-for="m in bm.missed_insights" :key="m"
-                                                class="text-[9px] px-1.5 py-0.5 rounded bg-red-400/10 border border-[#7a2c35] text-red-400 mono">
-                                                {{ m }}
-                                            </span>
+                                        <div class="hist-list">
+                                            <div v-for="bm in bookmarks" :key="bm.id" class="box" style="padding:11px 12px">
+                                                <div class="between" style="align-items:flex-start">
+                                                    <span style="font-size:11.5px; color:var(--text); line-height:1.6; flex:1">{{ bm.question_text }}</span>
+                                                    <button @click="deleteBookmark(bm.id)" class="dim"
+                                                            style="font-size: 11px; flex:none; padding:0 2px">✕</button>
+                                                </div>
+                                                <div class="mono" style="font-size: 11px; color:var(--accent); margin-top:5px">{{ bm.lab_id }}</div>
+                                                <div class="tag-list" style="margin-top:8px">
+                                                    <span v-for="m in bm.missed_insights" :key="m" class="tag bad">{{ m }}</span>
+                                                </div>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
 
-                                <!-- SM-2 复盘 -->
-                                <div v-else-if="dashTab === 'sm2'" class="flex-1 overflow-y-auto custom-scroll">
-                                    <!-- 统计头部 -->
-                                    <div v-if="sm2Stats" class="flex gap-3 mb-4">
-                                        <div class="flex-1 bg-[#0d1117] border border-[#30363d] rounded p-3 text-center">
-                                            <div class="text-xl font-bold text-white">{{ sm2Stats.due_today }}</div>
-                                            <div class="text-[10px] text-[#8b949e] mt-1 mono uppercase">今日待复盘</div>
+                                <!-- 复盘 -->
+                                <div v-else-if="dashTab === 'sm2'">
+                                    <div v-if="sm2Stats" style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:14px">
+                                        <div class="box" style="text-align:center; padding:11px">
+                                            <b class="mono" style="font-size:20px" :class="sm2Stats.due_today > 0 ? 'amber' : ''">{{ sm2Stats.due_today }}</b>
+                                            <div style="font-size: 11px; color:var(--text-3); margin-top:2px">今日待复盘</div>
                                         </div>
-                                        <div class="flex-1 bg-[#0d1117] border border-[#30363d] rounded p-3 text-center">
-                                            <div class="text-xl font-bold text-white">{{ sm2Stats.total_cards }}</div>
-                                            <div class="text-[10px] text-[#8b949e] mt-1 mono uppercase">总卡片数</div>
+                                        <div class="box" style="text-align:center; padding:11px">
+                                            <b class="mono" style="font-size:20px">{{ sm2Stats.total_cards }}</b>
+                                            <div style="font-size: 11px; color:var(--text-3); margin-top:2px">总卡片数</div>
                                         </div>
                                     </div>
-                                    <!-- 已完成 -->
-                                    <div v-if="sm2Done" class="flex flex-col items-center justify-center pt-6 gap-3">
-                                        <div class="text-[#5cb85c] text-2xl">✓</div>
-                                        <div class="text-sm text-white font-bold">今日复盘完成！</div>
-                                        <div class="text-xs text-[#8b949e]">下次复盘将根据 SM-2 算法自动调度</div>
+
+                                    <div v-if="sm2Done" class="empty" style="padding:36px 0">
+                                        <b style="color:var(--accent); font-size:20px">✓</b>
+                                        <b>今日复盘完成</b>
+                                        <span>下次复盘由 SM-2 算法自动调度</span>
                                     </div>
-                                    <!-- 复盘卡片 -->
+
                                     <div v-else-if="sm2Today.length > 0">
-                                        <div class="text-[10px] text-[#8b949e] mono mb-2">{{ sm2CurrentIdx + 1 }} / {{ sm2Today.length }}</div>
-                                        <div class="bg-[#0d1117] border border-[#30363d] rounded-lg p-4 mb-3">
-                                            <div class="text-[10px] text-[#5cb85c] mono mb-1">{{ sm2Today[sm2CurrentIdx].lab_id }} · {{ sm2Today[sm2CurrentIdx].domain }}</div>
-                                            <p class="text-[13px] text-white font-semibold leading-relaxed border-l-2 border-[#5cb85c] pl-3">
+                                        <div class="mono dim" style="font-size: 11px; margin-bottom:8px">
+                                            {{ sm2CurrentIdx + 1 }} / {{ sm2Today.length }}
+                                        </div>
+                                        <div class="box" style="margin-bottom:10px">
+                                            <div class="mono" style="font-size: 11px; color:var(--accent); margin-bottom:6px">
+                                                {{ sm2Today[sm2CurrentIdx].lab_id }} · {{ sm2Today[sm2CurrentIdx].domain }}
+                                            </div>
+                                            <p style="font-size:12.5px; font-weight:600; line-height:1.65; padding-left:10px; border-left:2px solid var(--accent)">
                                                 {{ sm2Today[sm2CurrentIdx].question_text }}
                                             </p>
                                         </div>
-                                        <textarea v-model="sm2Answer" class="w-full h-24 pro-input p-3 text-[12px] mono resize-none mb-3" placeholder="输入你的复盘分析..."></textarea>
-                                        <!-- 考点提示：先看自己的答案再对照 -->
-                                        <div v-if="sm2Today[sm2CurrentIdx].question_focus" class="bg-[#0d1117] border border-[#30363d] border-dashed rounded p-3 mb-3">
-                                            <div class="text-[10px] text-[#e3b341] mono mb-1 uppercase">▸ 考点 / Focus</div>
-                                            <div class="text-[11px] text-[#8b949e] leading-relaxed">{{ sm2Today[sm2CurrentIdx].question_focus }}</div>
+
+                                        <textarea v-model="sm2Answer" class="answer" style="min-height:86px; margin-bottom:10px"
+                                                  placeholder="输入你的复盘分析…"></textarea>
+
+                                        <div v-if="sm2Today[sm2CurrentIdx].question_focus"
+                                             style="border:1px dashed var(--line-2); border-radius:7px; padding:10px 11px; margin-bottom:12px">
+                                            <div class="mono amber" style="font-size: 11px; margin-bottom:4px">▸ 考点 / FOCUS</div>
+                                            <div style="font-size:11px; color:var(--text-2); line-height:1.65">
+                                                {{ sm2Today[sm2CurrentIdx].question_focus }}
+                                            </div>
                                         </div>
-                                        <div class="text-[10px] text-[#8b949e] mb-2 text-center">评估你的回答质量：</div>
-                                        <div class="flex gap-2 justify-center">
-                                            <button @click="submitSm2Answer(2)" :disabled="sm2Loading" class="px-3 py-1.5 text-[11px] rounded border border-[#7a2c35] text-red-400 hover:bg-red-400/10 transition">✗ 不会</button>
-                                            <button @click="submitSm2Answer(6)" :disabled="sm2Loading" class="px-3 py-1.5 text-[11px] rounded border border-[#e3b341] text-[#e3b341] hover:bg-[#e3b341]/10 transition">△ 模糊</button>
-                                            <button @click="submitSm2Answer(10)" :disabled="sm2Loading" class="px-3 py-1.5 text-[11px] rounded border border-[#5cb85c] text-[#5cb85c] hover:bg-[#5cb85c]/10 transition">✓ 掌握</button>
+
+                                        <div class="dim" style="font-size: 11px; text-align:center; margin-bottom:7px">评估你的回答质量</div>
+                                        <div style="display:flex; gap:7px; justify-content:center">
+                                            <button @click="submitSm2Answer(2)" :disabled="sm2Loading" class="btn btn-sm btn-danger">✗ 不会</button>
+                                            <button @click="submitSm2Answer(6)" :disabled="sm2Loading" class="btn btn-sm"
+                                                    style="border-color:rgba(242,184,75,.35); color:var(--amber)">△ 模糊</button>
+                                            <button @click="submitSm2Answer(10)" :disabled="sm2Loading" class="btn btn-sm"
+                                                    style="border-color:var(--accent-line); color:var(--accent)">✓ 掌握</button>
                                         </div>
                                     </div>
-                                    <!-- 今日无复盘 -->
-                                    <div v-else class="flex flex-col items-center justify-center pt-10 gap-2">
-                                        <div class="text-xs text-[#8b949e] opacity-50">今日暂无需要复盘的题目</div>
-                                        <div class="text-[10px] text-[#484f58]">完成练习后系统将自动安排复盘</div>
+
+                                    <div v-else class="empty">
+                                        <b>今日无需复盘</b>
+                                        <span>完成练习后系统会自动安排</span>
                                     </div>
                                 </div>
 
-                                <!-- 排行榜 -->
-                                <div v-else-if="dashTab === 'leaderboard'" class="flex-1 overflow-y-auto custom-scroll">
-                                    <div v-if="!leaderboard" class="flex items-center justify-center pt-10 text-xs text-[#8b949e] opacity-50">加载中...</div>
-                                    <div v-else-if="leaderboard.length === 0" class="flex items-center justify-center pt-10 text-xs text-[#8b949e] opacity-50">暂无排行数据</div>
-                                    <div v-else class="space-y-2">
-                                        <div class="grid grid-cols-12 text-[10px] text-[#484f58] mono uppercase px-2 mb-1">
-                                            <span class="col-span-1">#</span>
-                                            <span class="col-span-6">特工代号</span>
-                                            <span class="col-span-3 text-center">平均分</span>
-                                            <span class="col-span-2 text-right">次数</span>
+                                <!-- 排行 -->
+                                <div v-else-if="dashTab === 'leaderboard'">
+                                    <div v-if="!leaderboard" class="empty">加载中…</div>
+                                    <div v-else-if="leaderboard.length === 0" class="empty">暂无排行数据</div>
+                                    <div v-else>
+                                        <div style="display:grid; grid-template-columns:28px 1fr 64px 46px; gap:8px;
+                                                    font-family:var(--mono); font-size: 11px; color:var(--text-3);
+                                                    letter-spacing:.08em; padding:0 8px 6px">
+                                            <span>#</span><span>代号</span>
+                                            <span style="text-align:center">平均</span>
+                                            <span style="text-align:right">次数</span>
                                         </div>
                                         <div v-for="entry in leaderboard" :key="entry.rank"
-                                            class="grid grid-cols-12 items-center px-2 py-2 rounded border transition"
-                                            :class="entry.operator_name === operatorName
-                                                ? 'bg-[#5cb85c]/10 border-[#5cb85c]/40'
-                                                : 'bg-[#0d1117] border-[#30363d] hover:border-[#8b949e]'">
-                                            <span class="col-span-1 text-[11px] mono font-bold"
-                                                :class="entry.rank === 1 ? 'text-[#e3b341]' : entry.rank === 2 ? 'text-[#8b949e]' : entry.rank === 3 ? 'text-[#c96a2e]' : 'text-[#484f58]'">
-                                                {{ entry.rank <= 3 ? ['🥇','🥈','🥉'][entry.rank-1] : entry.rank }}
-                                            </span>
-                                            <span class="col-span-6 text-[12px] font-semibold truncate"
-                                                :class="entry.operator_name === operatorName ? 'text-[#5cb85c]' : 'text-white'">
-                                                {{ entry.operator_name }}
-                                                <span v-if="entry.operator_name === operatorName" class="text-[9px] text-[#5cb85c] mono ml-1">[YOU]</span>
-                                            </span>
-                                            <span class="col-span-3 text-center text-[12px] font-bold mono"
-                                                :class="entry.avg_score >= 7 ? 'text-[#5cb85c]' : 'text-red-400'">
-                                                {{ entry.avg_score }}
-                                            </span>
-                                            <span class="col-span-2 text-right text-[10px] text-[#8b949e] mono">{{ entry.total_submissions }}次</span>
+                                             class="hist-item" style="padding:8px"
+                                             :style="entry.operator_name === operatorName
+                                                ? 'border-color:var(--accent-line); background:var(--accent-soft)'
+                                                : ''">
+                                            <div style="display:grid; grid-template-columns:28px 1fr 64px 46px; gap:8px;
+                                                        align-items:center; width:100%">
+                                                <span class="mono" style="font-size:11px; font-weight:700"
+                                                      :style="entry.rank === 1 ? 'color:#f2b84b'
+                                                            : entry.rank === 2 ? 'color:#98a5b8'
+                                                            : entry.rank === 3 ? 'color:#c96a2e'
+                                                            : 'color:var(--text-3)'">
+                                                    {{ entry.rank <= 3 ? ['🥇','🥈','🥉'][entry.rank - 1] : entry.rank }}
+                                                </span>
+                                                <span style="font-size:12px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap"
+                                                      :style="entry.operator_name === operatorName ? 'color:var(--accent)' : 'color:var(--text)'">
+                                                    {{ entry.operator_name }}
+                                                    <span v-if="entry.operator_name === operatorName"
+                                                          class="mono" style="font-size: 11px; opacity:.75; margin-left:4px">[YOU]</span>
+                                                </span>
+                                                <span class="mono" style="font-size:12px; font-weight:700; text-align:center"
+                                                      :style="entry.avg_score >= 7 ? 'color:var(--accent)' : 'color:var(--red)'">
+                                                    {{ entry.avg_score }}
+                                                </span>
+                                                <span class="mono dim" style="font-size: 11px; text-align:right">
+                                                    {{ entry.total_submissions }}
+                                                </span>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
 
-                                <!-- MD 上传裂变 -->
-                                <div v-else-if="dashTab === 'upload'" class="flex-1 overflow-y-auto custom-scroll space-y-4">
-                                    <div class="bg-[#0d1117] border border-[#30363d] rounded-lg p-4 space-y-3">
-                                        <div>
-                                            <label class="block text-[10px] text-[#8b949e] uppercase tracking-wider mb-1">选择 .md 笔记文件</label>
-                                            <input type="file" accept=".md" @change="onFileChange" class="text-[11px] text-[#8b949e] w-full">
-                                        </div>
-                                        <div class="flex gap-3 items-center">
+                                <!-- 上传裂变 -->
+                                <div v-else-if="dashTab === 'upload'">
+                                    <div class="box">
+                                        <div class="mini-title">选择 .md 笔记文件</div>
+                                        <input type="file" accept=".md" @change="onFileChange" class="file-input">
+
+                                        <div style="display:flex; gap:16px; align-items:flex-end; margin-top:14px">
                                             <div>
-                                                <label class="block text-[10px] text-[#8b949e] mb-1">每台母体变种数</label>
-                                                <!-- 用纯数字输入框而不是下拉：下拉的 ▼ 会和数字挤在一起
-                                                     （小字号深色底看着像个对勾），而且后端本来就允许 1-10 的任意值。 -->
-                                                <input type="number" v-model.number="uploadDeriveCount"
-                                                    min="1" max="10" step="1"
-                                                    class="pro-input text-[11px] px-2 py-1 w-16 text-center"
-                                                    title="每台母体生成几个变种（1-10）">
+                                                <div style="font-size: 11px; color:var(--text-3); margin-bottom:5px">每台母体变种数</div>
+                                                <input type="number" v-model.number="uploadDeriveCount" min="1" max="10" step="1"
+                                                       class="field mono" style="width:64px; padding:6px 8px; text-align:center; font-size:11.5px"
+                                                       title="每台母体生成几个变种（1-10）">
                                             </div>
-                                            <div class="flex items-center gap-2 mt-4">
-                                                <button @click="uploadQualityCheck = !uploadQualityCheck"
-                                                    class="relative inline-flex h-5 w-9 items-center rounded-full transition-colors"
-                                                    :class="uploadQualityCheck ? 'bg-[#3b533b] border border-[#5cb85c]' : 'bg-[#21262d] border border-[#30363d]'">
-                                                    <span class="inline-block h-3 w-3 transform rounded-full bg-white transition-transform shadow"
-                                                        :class="uploadQualityCheck ? 'translate-x-5' : 'translate-x-1'"></span>
-                                                </button>
-                                                <span class="text-[10px] text-[#8b949e]">质量过滤</span>
+                                            <div class="switch-row" style="flex:1; justify-content:flex-start; gap:8px">
+                                                <button class="switch" :class="{on: uploadQualityCheck}"
+                                                        @click="uploadQualityCheck = !uploadQualityCheck"></button>
+                                                <span style="font-size:11px; color:var(--text-2)">质量过滤</span>
                                             </div>
                                         </div>
+
                                         <button @click="startUploadBuild" :disabled="!uploadFile || uploading"
-                                            class="pro-btn w-full py-2 text-xs tracking-widest">
-                                            {{ uploading ? '裂变生成中...' : '上传并开始裂变' }}
+                                                class="btn btn-primary" style="width:100%; margin-top:16px">
+                                            {{ uploading ? '裂变生成中…' : '上传并开始裂变' }}
                                         </button>
                                     </div>
-                                    <!-- 进度条 -->
-                                    <div v-if="uploading || uploadLog.length > 0">
-                                        <div class="flex justify-between text-[10px] text-[#8b949e] mb-1">
-                                            <span>进度</span><span>{{ uploadProgress }}%</span>
+
+                                    <div v-if="uploading || uploadLog.length > 0" style="margin-top:14px">
+                                        <div class="between" style="font-size: 11px; color:var(--text-3); margin-bottom:5px">
+                                            <span>进度</span><span class="mono">{{ uploadProgress }}%</span>
                                         </div>
-                                        <div class="w-full bg-[#21262d] rounded-full overflow-hidden mb-3" style="height:3px">
-                                            <div class="h-full bg-[#5cb85c] transition-all" :style="{width: uploadProgress + '%'}"></div>
+                                        <div class="meter" style="margin-bottom:10px">
+                                            <i :style="{ width: uploadProgress + '%' }"></i>
                                         </div>
-                                        <div class="bg-[#0d1117] border border-[#30363d] rounded p-3 max-h-48 overflow-y-auto custom-scroll">
-                                            <div v-for="(log, i) in uploadLog" :key="i" class="text-[10px] mono text-[#8b949e] leading-relaxed">{{ log }}</div>
+                                        <div class="kterm">
+                                            <div class="kterm-bar">
+                                                <i></i><i></i><i></i>
+                                                <span class="kterm-title"><b>bash</b><span class="kat"> — </span><em>build/</em></span>
+                                            </div>
+                                            <div class="kterm-body">
+                                                <div class="log-box">
+                                                    <div class="pmt-l1"><span class="tr">┌──(</span><span class="u">{{ operatorName }}</span><span class="at">㉿</span><span class="h">PaperLab</span><span class="tr">)-[</span><span class="d">~/build</span><span class="tr">]</span></div>
+                                                    <div class="pmt-l2"><span class="tr">└─</span><span class="d">$</span> <span class="cmd">tail</span> <span class="arg">-f</span> build.log</div>
+                                                    <div v-for="(log, i) in uploadLog" :key="i" v-html="renderIntel(log)"></div>
+                                                </div>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
 
-                <!-- 推演作战页 -->
-                <div v-else class="w-full flex-1 flex flex-col max-w-[1500px] mx-auto p-4 md:p-8 fade-in pb-10">
+                                <!-- 账号 -->
+                                <div v-else-if="dashTab === 'account'">
+                                    <div class="box">
+                                        <div class="mini-title">代号口令</div>
+                                        <div style="font-size:11.5px; color:var(--text-2); line-height:1.7; margin-bottom:8px">
+                                            当前代号 <span class="mono" style="color:var(--text)">{{ operatorName }}</span>，
+                                            状态
+                                            <span :style="operatorProtected ? 'color:var(--accent)' : 'color:var(--text-3)'">
+                                                {{ operatorProtected ? '已启用口令保护' : '未设口令' }}
+                                            </span>
+                                        </div>
+                                        <div style="font-size:10.5px; color:var(--text-3); line-height:1.6; margin-bottom:12px">
+                                            设置后，用该代号登录必须先输入口令；留空保存即取消保护。
+                                        </div>
 
-                    <div v-if="loading" class="loading-overlay">
-                        <div class="spinner mb-4"></div>
-                        <div class="text-xs text-[#c9d1d9] tracking-widest mono uppercase font-bold">Auditing Strategy...</div>
-                    </div>
-
-                    <!-- 限时模式倒计时条 -->
-                    <div v-if="timedMode.enabled && !report" class="mb-4">
-                        <div class="flex justify-between items-center mb-1">
-                            <span class="text-[11px] text-[#8b949e] mono uppercase">TIMED MODE — Task {{ timerCurrentQ + 1 }} / {{ currentLab.questions.length }}</span>
-                            <span class="timer-display mono text-sm" :class="timerPct < 30 ? 'danger' : timerPct < 50 ? 'warning' : ''">
-                                {{ timerDisplay }}
-                            </span>
-                        </div>
-                        <div class="w-full bg-[#21262d] rounded-full overflow-hidden" style="height:3px">
-                            <div class="timer-bar" :class="timerPct < 30 ? 'timer-danger' : timerPct < 50 ? 'timer-warning' : ''" :style="{width: timerPct + '%'}"></div>
-                        </div>
-                    </div>
-
-                    <div class="flex flex-col md:flex-row justify-between items-start md:items-end mb-8 pb-6 border-b border-[#30363d]">
-                        <div>
-                            <h2 class="text-3xl font-black text-white uppercase tracking-tight mb-3">{{ currentLabId }}</h2>
-                            <div class="flex items-center gap-3">
-                                <span class="px-2.5 py-1 bg-[#161b22] border border-[#30363d] rounded text-[11px] text-[#c9d1d9] font-mono shadow-sm">{{ currentLab.os }}</span>
-                                <span class="px-2.5 py-1 bg-[#161b22] border border-[#30363d] rounded text-[11px] text-[#c9d1d9] font-mono shadow-sm">{{ currentLab.difficulty }}</span>
-                                <span class="px-2.5 py-1 bg-[#161b22] border border-[#30363d] rounded text-[11px] text-[#5cb85c] font-mono shadow-sm">{{ currentLab.domain }}</span>
-                            </div>
-                        </div>
-                        <div class="flex items-center gap-4 mt-4 md:mt-0">
-                            <span class="text-xs text-[#8b949e] mono hidden md:inline">OP: <span class="text-white">{{ operatorName }}</span></span>
-                            <button @click="backToDashboard" class="px-5 py-2 border border-[#30363d] rounded text-sm font-medium text-[#8b949e] hover:text-red-400 hover:border-red-400 hover:bg-[#2d1114] transition shadow-sm">终止推演任务</button>
-                        </div>
-                    </div>
-
-                    <div class="grid grid-cols-1 xl:grid-cols-12 gap-10 pb-10 border-b border-[#30363d]/30">
-
-                        <!-- 情报档案 -->
-                        <div class="xl:col-span-5 relative">
-                            <div class="sticky top-6 space-y-4">
-                                <h3 class="text-sm font-bold text-[#8b949e] uppercase tracking-wider mb-2 flex items-center gap-2">
-                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>
-                                    情报档案 (Intel)
-                                </h3>
-
-                                <div class="bg-[#0d1117] border border-[#30363d] p-4 rounded-lg shadow-inner max-h-[calc(100vh-140px)] overflow-y-auto custom-scroll">
-                                    <div class="space-y-3">
-                                        <details v-for="section in parsedSections" :key="section.title" class="intel-details group" open>
-                                            <summary class="intel-summary text-xs font-semibold text-[#c9d1d9] hover:text-white flex justify-between items-center">
-                                                <span># {{ section.title }}</span>
-                                                <span class="group-open:rotate-180 transition text-[#8b949e]">▼</span>
-                                            </summary>
-                                            <pre class="p-4 text-[11px] text-[#8b949e] mono leading-relaxed overflow-x-auto bg-[#0d1117]">{{ section.content }}</pre>
-                                        </details>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- 答题区 -->
-                        <div class="xl:col-span-7 space-y-6">
-                            <h3 class="text-sm font-bold text-[#8b949e] uppercase tracking-wider mb-2 flex items-center gap-2">
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
-                                分析推演 (Strategy Analysis)
-                            </h3>
-                            <!-- 草稿恢复提示 Toast -->
-                            <div v-if="draftRestored"
-                                class="flex items-center gap-2 px-4 py-2 bg-[#1c2a1c] border border-[#5cb85c]/40 rounded text-[11px] text-[#5cb85c] mono mb-2 transition">
-                                ✦ 已恢复上次未提交的草稿
-                            </div>
-                            <div class="glass-card p-6 shadow-xl">
-                                <div class="space-y-8">
-                                    <div v-for="(q, idx) in currentLab.questions" :key="idx" :id="'task-' + idx" class="p-5 bg-[#0d1117] border border-[#30363d] rounded-lg"
-                                        :class="timedMode.enabled && !report && timerCurrentQ === idx ? 'border-[#5cb85c]/50' : ''">
-                                        <p class="text-[13px] text-white mb-3 font-semibold leading-relaxed border-l-2 border-[#5cb85c] pl-3">任务 0{{ idx + 1 }}: {{ q.text }}</p>
-                                        <div class="text-[11px] text-[#5cb85c] mb-4 mono bg-[#5cb85c]/10 px-3 py-1.5 rounded inline-block">-- FOCUS: {{ q.focus }}</div>
-
-                                        <textarea v-model="studentAnswers[idx]" :disabled="report != null" class="w-full h-32 pro-input p-4 text-[13px] leading-relaxed mono resize-y shadow-inner transition-all" :class="report ? 'opacity-50' : ''" placeholder="输入漏洞分析及推演细节..."></textarea>
-
-                                        <!-- 提示按钮区（提交前显示，每题限一次） -->
-                                        <div v-if="!report" class="flex items-center gap-3 mt-2">
-                                            <button v-if="!hints[idx]" @click="fetchHint(idx)"
-                                                :disabled="hintLoading[idx]"
-                                                class="text-[10px] px-2.5 py-1 border border-[#30363d] rounded text-[#484f58] hover:border-[#e3b341] hover:text-[#e3b341] transition mono disabled:opacity-40">
-                                                {{ hintLoading[idx] ? '思考中...' : '▸ 获取提示' }}
+                                        <div v-if="operatorProtected" style="margin-bottom:8px">
+                                            <input v-model="pwdCurrent" type="password" autocomplete="off"
+                                                   placeholder="当前口令" class="field" style="font-size:11.5px; padding:8px 10px">
+                                        </div>
+                                        <div style="display:flex; gap:7px">
+                                            <input v-model="pwdNew" type="password" autocomplete="new-password"
+                                                   placeholder="新口令（至少 4 位）" class="field"
+                                                   style="font-size:11.5px; padding:8px 10px; flex:1">
+                                            <button @click="saveOperatorPassword" :disabled="pwdBusy" class="btn btn-primary btn-sm">
+                                                {{ pwdBusy ? '保存中…' : '保存' }}
                                             </button>
-                                            <div v-if="hints[idx]" class="flex-1 text-[11px] text-[#e3b341] bg-[#e3b341]/5 border border-[#e3b341]/30 rounded px-3 py-2 leading-relaxed">
-                                                💡 {{ hints[idx] }}
-                                            </div>
                                         </div>
-
-                                        <!-- 报告反馈 -->
-                                        <div v-if="report && getFeedback(idx + 1)" class="mt-4 bg-[#161b22] border border-[#30363d] rounded-lg border-l-4 shadow-md fade-in" :class="getFeedback(idx + 1).score >= 7 ? 'border-l-[#5cb85c]' : 'border-l-red-500'">
-                                            <div class="px-5 py-3 border-b border-[#30363d] flex justify-between items-center bg-[#21262d]/50">
-                                                <span class="text-xs font-bold text-white flex items-center gap-2">
-                                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a10 10 0 1 0 10 10H12V2z"></path><path d="M12 12 2.1 7.1"></path><path d="M12 12l9.9 4.9"></path></svg>
-                                                    考官点评分析
-                                                </span>
-                                                <span :class="['text-xs px-2 py-0.5 rounded font-mono font-bold', getFeedback(idx + 1).score >= 7 ? 'bg-[#5cb85c]/10 text-[#5cb85c]' : 'bg-red-500/10 text-red-400']">{{ getFeedback(idx + 1).score }} PT</span>
-                                            </div>
-                                            <div class="p-5">
-                                                <p class="text-[13px] text-[#c9d1d9] leading-relaxed mb-4">{{ getFeedback(idx + 1).feedback }}</p>
-
-                                                <div class="flex flex-wrap gap-2 pt-3 border-t border-[#30363d]">
-                                                    <span v-for="miss in getFeedback(idx + 1).missed_key_insights" :key="miss" class="bg-[#2d1114] border border-[#7a2c35] text-red-400 text-[10px] px-2.5 py-1 rounded-sm font-mono shadow-sm">
-                                                        MISSING: {{ miss }}
-                                                    </span>
-                                                    <span v-if="!getFeedback(idx + 1).missed_key_insights || getFeedback(idx + 1).missed_key_insights.length === 0" class="text-[10px] text-[#5cb85c] font-mono font-medium">
-                                                        [+] NO CRITICAL INSIGHTS MISSED
-                                                    </span>
-                                                </div>
-
-                                                <!-- 收藏到错题本按钮：只有有错误时才显示 -->
-                                                <div v-if="getFeedback(idx + 1).missed_key_insights && getFeedback(idx + 1).missed_key_insights.length > 0" class="mt-3 pt-3 border-t border-[#30363d]">
-                                                    <button @click="saveBookmark(idx)"
-                                                        class="text-[11px] px-3 py-1.5 border rounded transition"
-                                                        :class="savedBookmarks.has(idx)
-                                                            ? 'border-[#5cb85c] text-[#5cb85c] bg-[#5cb85c]/10 cursor-default'
-                                                            : 'border-[#30363d] text-[#8b949e] hover:border-[#e3b341] hover:text-[#e3b341]'">
-                                                        {{ savedBookmarks.has(idx) ? '✓ 已收藏到错题本' : '+ 收藏到错题本' }}
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        </div>
+                                        <div v-if="pwdMsg" style="font-size:11px; margin-top:9px"
+                                             :style="pwdErr ? 'color:var(--red)' : 'color:var(--accent)'">{{ pwdMsg }}</div>
                                     </div>
                                 </div>
 
-                                <button v-if="!report" @click="submitSolution" :disabled="loading" class="pro-btn w-full py-4 text-sm tracking-widest mt-4 shadow-lg shadow-[#5cb85c]/10">
-                                    提交推演并呼叫 AI 执行评估
-                                </button>
                             </div>
-                        </div>
+                        </section>
                     </div>
 
-                    <!-- 总报告卡 -->
-                    <div v-if="report" class="glass-card overflow-hidden shadow-2xl fade-in w-full max-w-[1200px] mx-auto border-t-4 border-t-[#5cb85c] mt-10" id="report-anchor">
-                        <div class="bg-[#161b22] border-b border-[#30363d] p-6 text-center">
-                            <h2 class="text-xl font-bold text-white tracking-[5px] uppercase">Final Report Card</h2>
-                        </div>
-
-                        <div class="p-8">
-                            <div class="grid grid-cols-1 md:grid-cols-12 gap-8">
-                                <div class="md:col-span-8 p-6 bg-[#0d1117] border border-[#30363d] rounded-lg">
-                                    <p class="text-[10px] text-[#5cb85c] font-bold mb-3 uppercase mono">Executive Summary</p>
-                                    <p class="text-sm text-[#c9d1d9] leading-relaxed italic">"{{ report.evaluation_report.executive_summary }}"</p>
-                                </div>
-                                <div class="md:col-span-4 p-6 bg-[#0d1117] border border-[#30363d] rounded-lg flex flex-col justify-center">
-                                    <p class="text-[10px] text-[#5cb85c] font-bold mb-5 uppercase mono text-center">Score Matrix</p>
-                                    <div v-for="q in report.question_feedback" :key="q.question_id" class="flex items-center gap-3 mb-3">
-                                        <span class="text-xs text-[#8b949e] mono min-w-[35px]">T-0{{q.question_id}}</span>
-                                        <div class="flex-1 h-1.5 bg-[#30363d] rounded-full overflow-hidden">
-                                            <div class="h-full bg-[#5cb85c] shadow-[0_0_8px_rgba(92,184,92,0.5)]" :style="{width: (q.score*10)+'%'}"></div>
-                                        </div>
-                                        <span class="text-xs font-bold text-white mono">{{q.score}}/10</span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="mt-8 text-center">
-                                 <button @click="backToDashboard" class="px-8 py-3 bg-[#161b22] border border-[#30363d] text-white font-bold rounded hover:bg-[#21262d] transition text-sm shadow-sm">
-                                    确认复盘，返回指挥中心
-                                </button>
-                            </div>
-                        </div>
+                    <div v-if="stats" class="stat-strip">
+                        <div class="stat-cell"><b>{{ stats.total }}</b><span>总推演次数</span></div>
+                        <div class="stat-cell"><b>{{ stats.avg_score }}</b><span>平均得分</span></div>
+                        <div class="stat-cell"><b class="amber">{{ sm2Stats ? sm2Stats.due_today : 0 }}</b><span>今日待复盘</span></div>
+                        <div class="stat-cell"><b>{{ streak && streak.longest ? streak.longest : 0 }}</b><span>最长连击（天）</span></div>
                     </div>
+                </main>
+            </div>
 
+            <!-- ================= 推演台 ================= -->
+            <div v-else class="app-main">
+                <header class="topbar compact">
+                    <div class="brand">
+                        <div class="brand-mark">&gt;_</div>
+                        <b><em>OSCP</em> Paper Lab</b>
+                    </div>
+                    <div class="topbar-right">
+                        <span class="op">OP <b>{{ operatorName }}</b></span>
+                    </div>
+                </header>
+
+                <div v-if="loading" class="overlay">
+                    <div class="spinner"></div>
+                    <div class="overlay-text">AUDITING STRATEGY…</div>
                 </div>
-            </Transition>
-        </div>
+
+                <main class="workbench">
+                    <div class="wb-head">
+                        <div>
+                            <h2>{{ currentLabId }}</h2>
+                            <div class="wb-tags">
+                                <span class="tag">{{ currentLab.os }}</span>
+                                <span class="tag">{{ currentLab.difficulty }}</span>
+                                <span class="tag acc">{{ currentLab.domain }}</span>
+                            </div>
+                        </div>
+                        <button @click="backToDashboard" class="btn btn-danger btn-sm">终止任务</button>
+                    </div>
+
+                    <div v-if="timedMode.enabled && !report" class="timer">
+                        <span class="timer-label">TIMED · TASK {{ timerCurrentQ + 1 }}/{{ currentLab.questions.length }}</span>
+                        <div class="timer-bar">
+                            <i :class="timerPct < 30 ? 'bad' : timerPct < 50 ? 'warn' : ''"
+                               :style="{ width: timerPct + '%' }"></i>
+                        </div>
+                        <span class="timer-txt" :class="timerPct < 30 ? 'bad' : timerPct < 50 ? 'warn' : ''">{{ timerDisplay }}</span>
+                    </div>
+
+                    <div class="wb-grid">
+                        <!-- 情报 -->
+                        <div class="wb-col">
+                            <span class="eyebrow">Intel · 情报档案</span>
+                            <div class="kterm intel-term sticky">
+                                <div class="kterm-bar">
+                                    <i></i><i></i><i></i>
+                                    <span class="kterm-title"><b>bash</b><span class="kat"> — </span><em>intel/</em></span>
+                                </div>
+                                <div class="intel">
+                                    <details v-for="(section, si) in parsedSections" :key="section.title" class="intel-block" open>
+                                        <summary class="intel-h">
+                                            <span class="intel-pmt">
+                                                <template v-if="section.cmd">
+                                                    <span class="pmt-l1"><span class="tr">┌──(</span><span class="u">{{ operatorName }}</span><span class="at">㉿</span><span class="h">PaperLab</span><span class="tr">)-[</span><span class="d">~</span><span class="tr">]</span></span>
+                                                    <span class="pmt-l2"><span class="tr">└─</span><span class="d">$</span> <span class="cmd">{{ section.cmd.bin }}</span><span v-for="(tok, ti) in section.cmd.args" :key="ti" :class="tok.charAt(0) === '-' ? 'arg' : 'wt'">{{ tok }}</span></span>
+                                                </template>
+                                                <span v-else class="pmt-note"># {{ section.title }}</span>
+                                            </span>
+                                            <span v-if="section.cmd" class="intel-label">{{ section.title }}</span>
+                                            <span class="chev">▾</span>
+                                        </summary>
+                                        <pre class="intel-b" v-html="renderIntel(section.content)"></pre>
+                                    </details>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 作答 -->
+                        <div class="wb-col">
+                            <span class="eyebrow">Analysis · 分析推演</span>
+
+                            <div v-if="draftRestored" class="draft-toast">✦ 已恢复上次未提交的草稿</div>
+
+                            <div v-for="(q, idx) in currentLab.questions" :key="idx" :id="'task-' + idx"
+                                 class="question-card"
+                                 :class="{ active: timedMode.enabled && !report && timerCurrentQ === idx }">
+                                <p class="task-q">任务 0{{ idx + 1 }}：{{ q.text }}</p>
+                                <span class="focus">FOCUS: {{ q.focus }}</span>
+
+                                <textarea v-model="studentAnswers[idx]" :disabled="report != null"
+                                          class="answer" placeholder="输入漏洞分析与推演细节…"></textarea>
+
+                                <div v-if="!report" class="task-foot">
+                                    <button v-if="!hints[idx]" @click="fetchHint(idx)" :disabled="hintLoading[idx]"
+                                            class="hint-btn">{{ hintLoading[idx] ? '思考中…' : '▸ 获取提示' }}</button>
+                                    <div v-if="hints[idx]" class="hintbox">💡 {{ hints[idx] }}</div>
+                                </div>
+
+                                <div v-if="report && getFeedback(idx + 1)" class="feedback"
+                                     :class="{ bad: getFeedback(idx + 1).score < 7 }">
+                                    <div class="fb-head">
+                                        <b>考官点评</b>
+                                        <span class="pill" :class="getFeedback(idx + 1).score >= 7 ? 'good' : 'bad'">
+                                            {{ getFeedback(idx + 1).score }} PT
+                                        </span>
+                                    </div>
+                                    <div class="fb-body">
+                                        {{ getFeedback(idx + 1).feedback }}
+
+                                        <div style="margin-top:8px">
+                                            <span v-for="miss in getFeedback(idx + 1).missed_key_insights" :key="miss" class="miss">
+                                                MISSING: {{ miss }}
+                                            </span>
+                                            <span v-if="!getFeedback(idx + 1).missed_key_insights || getFeedback(idx + 1).missed_key_insights.length === 0"
+                                                  class="mono" style="font-size: 11px; color:var(--accent)">
+                                                [+] NO CRITICAL INSIGHTS MISSED
+                                            </span>
+                                        </div>
+
+                                        <div v-if="getFeedback(idx + 1).missed_key_insights && getFeedback(idx + 1).missed_key_insights.length > 0"
+                                             style="margin-top:11px; padding-top:10px; border-top:1px solid var(--line)">
+                                            <button @click="saveBookmark(idx)" class="btn btn-sm"
+                                                    :style="savedBookmarks.has(idx)
+                                                        ? 'border-color:var(--accent-line); color:var(--accent); background:var(--accent-soft)'
+                                                        : 'border-color:var(--line-2); color:var(--text-2)'">
+                                                {{ savedBookmarks.has(idx) ? '✓ 已收藏到错题本' : '+ 收藏到错题本' }}
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <button v-if="!report" @click="submitSolution" :disabled="loading"
+                                    class="btn btn-primary btn-lg" style="margin-top:4px">
+                                提交推演并执行评估
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 战报 -->
+                    <section v-if="report" id="report-anchor" class="report">
+                        <div class="report-hero">
+                            <div>
+                                <div class="score-big">
+                                    {{ Math.round(report.question_feedback.reduce((a, q) => a + q.score, 0) / (report.question_feedback.length || 1) * 10) }}<small>/100</small>
+                                </div>
+                                <div class="score-label">Overall</div>
+                            </div>
+                            <div class="summary">{{ report.evaluation_report.executive_summary }}</div>
+                        </div>
+
+                        <div class="card" style="margin-top:14px">
+                            <div class="card-body">
+                                <div class="mini-title">Score Matrix</div>
+                                <div v-for="q in report.question_feedback" :key="q.question_id" class="bar-row">
+                                    <span class="t">T-0{{ q.question_id }}</span>
+                                    <div class="bar-track">
+                                        <i :style="{ width: (q.score * 10) + '%', background: q.score >= 7 ? 'var(--accent)' : q.score >= 5 ? 'var(--amber)' : 'var(--red)' }"></i>
+                                    </div>
+                                    <b :style="q.score >= 7 ? 'color:var(--accent)' : q.score >= 5 ? 'color:var(--amber)' : 'color:var(--red)'">
+                                        {{ q.score }}/10
+                                    </b>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="report-actions">
+                            <button @click="backToDashboard" class="btn btn-ghost">返回指挥中心</button>
+                            <button @click="backToDashboard" class="btn btn-primary">确认复盘</button>
+                        </div>
+                    </section>
+                </main>
+            </div>
+
+        </Transition>
 
         <footer class="cyber-footer">
             <div class="footer-content">
                 <p class="terminal-text">
-                    <span class="muted">© 2026 </span>
-                    <a href="https://github.com/cxtwit" target="_blank" class="secret-link">tw1t</a>
-                    <span class="muted">. All rights reversed. </span>
+                    © 2026 <a href="https://github.com/cxtwit" target="_blank" class="secret-link">tw1t</a>. All rights reversed.
                 </p>
                 <a href="https://github.com/cxtwit/PaperLab" target="_blank" class="terminal-link">
-                    <span class="prompt">root@paperlab:~#</span> <span class="cmd">cat /github/repo</span><span class="cursor"></span>
+                    <span class="prompt">root@paperlab:~#</span> cat /github/repo<span class="cursor"></span>
                 </a>
             </div>
         </footer>
@@ -764,6 +1396,25 @@
                 const historyTotal = ref(0);
                 const historyPage = ref(1);
                 const loading = ref(false);
+
+                // ── 推演现场恢复 ──────────────────────────────────────
+                // 刷新页面时不该把人踢回控制台：正在推的是哪台、限时还剩多少秒，
+                // 都存在 localStorage 里，登录态恢复后自动回到那个现场。
+                const CURRENT_LAB_KEY = 'paperlab_current_lab';
+                const TIMER_KEY = 'paperlab_timer';
+                const saveTimerState = () => {
+                    if (!timedMode.value.enabled || !currentLabId.value) {
+                        localStorage.removeItem(TIMER_KEY);
+                        return;
+                    }
+                    // 存 deadline 而不是剩余秒数：刷新不能当作暂停键，时间要真的在走
+                    localStorage.setItem(TIMER_KEY, JSON.stringify({
+                        enabled: true,
+                        minutesPerQ: timedMode.value.minutesPerQ,
+                        qIdx: timerCurrentQ.value,
+                        deadline: Date.now() + timerSecondsLeft.value * 1000,
+                    }));
+                };
 
                 // ── 草稿自动保存 ──────────────────────────────────────
                 let draftTimer = null;
@@ -868,6 +1519,18 @@ const learningPath = ref(null);
                 };
 
                 // 雷达图辅助函数
+                // domain 用中文短名：英文缩写（LPE/WA/IN）在图上根本读不出来
+                const DOMAIN_LABEL = {
+                    'Web Application': 'Web 应用',
+                    'Active Directory': 'AD 域',
+                    'Network Services': '网络服务',
+                    'Linux Privilege Escalation': 'Linux 提权',
+                    'Windows Privilege Escalation': 'Windows 提权',
+                    'Internal Network': '内网',
+                    'Mixed': '综合',
+                };
+                const labelOf = (d) => DOMAIN_LABEL[d] || d;
+
                 const radarDomains = computed(() => {
                     if (!stats.value) return [];
                     // 最多取 7 个 domain，避免标签重叠
@@ -926,11 +1589,15 @@ const learningPath = ref(null);
                     return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
                 });
 
-                const startTimer = (qIdx) => {
+                // remainSec 用于刷新后恢复：按 deadline 算出的剩余秒数，而不是重新给满
+                const startTimer = (qIdx, remainSec = null) => {
                     clearInterval(timerInterval);
                     timerCurrentQ.value = qIdx;
-                    timerSecondsLeft.value = timedMode.value.minutesPerQ * 60;
                     timerTotal.value = timedMode.value.minutesPerQ * 60;
+                    timerSecondsLeft.value = remainSec == null
+                        ? timerTotal.value
+                        : Math.max(0, Math.round(remainSec));
+                    saveTimerState();
                     timerInterval = setInterval(() => {
                         if (timerSecondsLeft.value <= 0) {
                             clearInterval(timerInterval);
@@ -1011,6 +1678,9 @@ const learningPath = ref(null);
                 }
                 const backToDashboard = () => {
                     stopTimer();
+                    // 主动返回 = 放弃这次现场（草稿也一并清掉），刷新恢复的标记同步失效
+                    localStorage.removeItem(CURRENT_LAB_KEY);
+                    localStorage.removeItem(TIMER_KEY);
                     clearDraft(currentLabId.value);
                     currentLab.value = null; currentLabId.value = null; report.value = null;
                     matchError.value = false; savedBookmarks.value = new Set();
@@ -1028,10 +1698,93 @@ const learningPath = ref(null);
                 });
 
                 // doneLabIds 现在是从 /api/done_labs 拉取的完整集合（ref，非 computed）
+                // ── Kali 终端渲染 ─────────────────────────────────────
+                // 情报正文是 LLM 生成的英文终端日志。v-html 前必须转义，
+                // 否则上传笔记里的 <img onerror> 之类会直接执行。
+                const escHtml = (s) => String(s).replace(/[&<>"']/g,
+                    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+                const SHELL_CMDS = new Set(('nmap masscan arp-scan netdiscover gobuster ffuf feroxbuster dirb dirsearch ' +
+                    'nikto whatweb wpscan nuclei smbclient smbmap enum4linux enum4linux-ng rpcclient crackmapexec nxc ' +
+                    'impacket-secretsdump impacket-psexec impacket-wmiexec evil-winrm msfconsole sqlmap ' +
+                    'curl wget ssh scp sftp nc ncat netcat socat chisel ligolo proxychains hydra john hashcat responder ' +
+                    'python python3 perl ruby php node sudo su apt apt-get yum dnf systemctl service ' +
+                    'cat ls cd pwd whoami id uname hostname ip ifconfig netstat ss ps top find grep egrep awk sed ' +
+                    'head tail less more echo printf export env chmod chown cp mv rm mkdir touch tar zip unzip gzip ' +
+                    'base64 xxd strings file which history ping nslookup dig host traceroute ' +
+                    'mysql psql mssqlclient redis-cli ftp telnet git docker kubectl vim nano').split(/\s+/));
+
+                const looksLikeCmd = (raw) => {
+                    const s = raw.trim();
+                    if (!s) return false;
+                    if (/^(\$|└─\$|#|PS [A-Z]:\\|[A-Z]:\\)/.test(s)) return true;
+                    const head = s.split(/\s+/)[0].replace(/^\.\//, '');
+                    const bin = head.split('/').pop().replace(/\.(py|sh|pl|rb|exe)$/i, '');
+                    // 首字母大写的多半是终端输出里的名词（Nmap / Host / Running），不是命令
+                    return bin === bin.toLowerCase() && SHELL_CMDS.has(bin);
+                };
+
+                // 命令行：提示符绿、命令白粗、旗标紫
+                const paintCmd = (line) => {
+                    // 正文里的裸 `$` 补成 `└─$`，与每节头部那一行保持同一种提示符
+                    let out = line.replace(/^(\s*)(\$|└─\$|#|PS [A-Z]:\\[^&]*&gt;|[A-Z]:\\&gt;)/,
+                        (m, sp, tok) => sp + '<span class="tk-pmt">' +
+                            (tok === '$' ? '└─$' : tok) + '</span>');
+                    const m = out.match(/^(\s*)((?:<span class="tk-pmt">[\s\S]*?<\/span>\s*)?)([^\s<]+)/);
+                    if (m) {
+                        const rest = out.slice(m[0].length);
+                        out = m[1] + m[2] + `<span class="tk-cmd">${m[3]}</span>` + rest;
+                    }
+                    return out.replace(/(\s)(--?[A-Za-z][\w-]*)/g, '$1<span class="tk-flag">$2</span>');
+                };
+
+                // 输出行：状态标记、IP:端口、凭据字段
+                const paintOut = (line) => line
+                    // nmap 风格端口行：21/tcp open ftp —— open 绿、closed 红、filtered 黄
+                    .replace(/^(\s*)(\d{1,5})\/(tcp|udp)(\s+)(open|closed|filtered)\b/,
+                        (m, sp, port, proto, gap, st) =>
+                            `${sp}<span class="tk-port">${port}</span>/${proto}${gap}<span class="${
+                                st === 'open' ? 'tk-ok' : st === 'closed' ? 'tk-bad' : 'tk-warn'}">${st}</span>`)
+                    .replace(/^(\s*)(PORT\s+STATE\s+SERVICE.*)$/, '$1<span class="tk-h">$2</span>')
+                    .replace(/^(\s*)(Warning|WARNING|Error|ERROR|Critical|CRITICAL)/,
+                        '$1<span class="tk-warn">$2</span>')
+                    .replace(/\[\+\]/g, '<span class="tk-ok">[+]</span>')
+                    .replace(/\[-\]/g, '<span class="tk-bad">[-]</span>')
+                    .replace(/\[[!*]\]/g, '<span class="tk-warn">$&</span>')
+                    .replace(/\b(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{1,5}))?\b/g,
+                        (m, ip, port) => `<span class="tk-ip">${ip}</span>` + (port ? `:<span class="tk-port">${port}</span>` : ''))
+                    .replace(/\b(USER(?:NAME)?|PASS(?:WORD)?|NTLM(?:V2)?|NT\s?HASH|HASH|CRED(?:ENTIAL)?S?|DOMAIN)\b/g,
+                        '<span class="tk-key">$1</span>');
+
+                const renderIntel = (text) => {
+                    if (!text) return '';
+                    return String(text).split('\n').map(raw => {
+                        if (!raw.trim()) return '';
+                        const line = escHtml(raw);
+                        if (/^\s{0,3}#{2,6}\s/.test(raw)) return `<span class="tk-h">${line.trim()}</span>`;
+                        if (/^\s*(?:[-=─_]{3,})\s*$/.test(raw)) return `<span class="tk-rule">${line}</span>`;
+                        if (looksLikeCmd(raw)) return paintCmd(line);
+                        return paintOut(line);
+                    }).join('\n');
+                };
+
+                // 每一节的第一行是 `$ <命令>`：生成端会补，/api/get_lab 出口也会给老数据补，
+                // 所以这里只负责把它提上来当标题命令、并从正文里掐掉，不做任何猜测。
                 const parsedSections = computed(() => {
                     if (!currentLab.value || !currentLab.value.context) return [];
                     return currentLab.value.context.split(/^##\s+/m).filter(p => p.trim()).map(p => {
-                        const lines = p.split('\n'); return { title: lines[0].trim(), content: lines.slice(1).join('\n').trim() }
+                        const lines = p.split('\n');
+                        const rest = lines.slice(1);
+                        while (rest.length && !rest[0].trim()) rest.shift();
+                        let cmd = null;
+                        const lead = rest.length ? rest[0].trim().match(/^\$\s+(\S.*)$/) : null;
+                        if (lead) {
+                            rest.shift();
+                            const parts = lead[1].trim().split(/\s+/);
+                            cmd = { bin: parts[0], args: parts.slice(1) };
+                        }
+                        // 没有 `$` 行 = 这一节是叙述而不是命令回显，标题自己顶上去
+                        return { title: lines[0].trim(), content: rest.join('\n').trim(), cmd };
                     })
                 });
 
@@ -1203,7 +1956,7 @@ try {
                     await selectLab(labId);
                 }
 
-                const selectLab = async (id) => {
+                const selectLab = async (id, opts = {}) => {
                     currentLabId.value = id; report.value = null; savedBookmarks.value = new Set();
                     try {
                         const res = await fetch(`/api/get_lab/${id}`, { headers: authHeaders() });
@@ -1220,10 +1973,19 @@ try {
                             studentAnswers.value = blank;
                         }
                         window.scrollTo(0,0);
+                        // 落地成功才记：刷新时要回到这台，取不到就别留下死 key
+                        localStorage.setItem(CURRENT_LAB_KEY, id);
                         if (timedMode.value.enabled) {
                             startTimer(0);
                         }
-                    } catch(e) { alert("Failed to fetch intel: " + e.message); }
+                        return true;
+                    } catch(e) {
+                        // 刷新恢复时网络可能只抖了一下（比如后端正在重启）：
+                        // 这时不要删 key，也不要弹窗，下次刷新还能接上现场。
+                        if (!opts.keepOnError) localStorage.removeItem(CURRENT_LAB_KEY);
+                        if (!opts.silent) alert("Failed to fetch intel: " + e.message);
+                        return false;
+                    }
                 }
 
                 const submitSolution = async () => {
@@ -1251,6 +2013,9 @@ try {
                         }
                         report.value = await res.json();
                         clearDraft(currentLabId.value); // 提交成功后清除草稿
+                        // 报告只存在内存里，刷新回不到这份成绩单；也别再回到已交卷的答题界面
+                        localStorage.removeItem(CURRENT_LAB_KEY);
+                        localStorage.removeItem(TIMER_KEY);
                         await initSession();
                         setTimeout(() => document.getElementById('report-anchor')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
                     } catch(e) {
@@ -1339,12 +2104,44 @@ try {
                     if (tab === 'leaderboard') loadLeaderboard();
                 });
 
-                onMounted(() => { if(operatorName.value) initSession(); });
+                // 刷新后回到刚才那台：登录态先恢复，再把现场接上。
+                // 限时模式按存的 deadline 扣时间 —— 刷新不能当暂停键用。
+                const restoreLastSession = async () => {
+                    const id = localStorage.getItem(CURRENT_LAB_KEY);
+                    if (!id) return;
+                    // 不走 labs.value 预检：列表接口偶尔失败时不该把现场丢掉；
+                    // 取不到就保持静默，下次刷新继续尝试（keepOnError）。
+                    const ok = await selectLab(id, { silent: true, keepOnError: true });
+                    if (!ok) {
+                        // 确认题库里真的没有这台了，才清理死 key
+                        if (labs.value.length && !labs.value.some(l => l.id === id)) {
+                            localStorage.removeItem(CURRENT_LAB_KEY);
+                        }
+                        return;
+                    }
+                    if (!currentLab.value) return;
+                    let st = null;
+                    try { st = JSON.parse(localStorage.getItem(TIMER_KEY) || 'null'); } catch (_) { st = null; }
+                    if (st && st.enabled) {
+                        timedMode.value.enabled = true;
+                        timedMode.value.minutesPerQ = st.minutesPerQ || 10;
+                        const left = (st.deadline - Date.now()) / 1000;
+                        startTimer(st.qIdx || 0, left);
+                    } else {
+                        localStorage.removeItem(TIMER_KEY);
+                    }
+                };
+
+                onMounted(async () => {
+                    if (!operatorName.value) return;
+                    await initSession();
+                    await restoreLastSession();
+                });
                 onUnmounted(() => stopTimer());
 
                 return {
                     operatorName, tempName, tempPass, loginError, loggingIn, labs, currentLabId, currentLab, studentAnswers, history, loading, report, matchError, filter,
-                    uniqueDomains, parsedSections, getFeedback, login, logout, backToDashboard, generateRandomLab, retryLab, submitSolution,
+                    uniqueDomains, parsedSections, renderIntel, getFeedback, login, logout, backToDashboard, generateRandomLab, retryLab, submitSolution,
                     dashTab, stats, bookmarks, savedBookmarks, saveBookmark, deleteBookmark, exportBookmarks,
                     timedMode, timerCurrentQ, timerPct, timerDisplay,
                     doneLabIds,
@@ -1354,7 +2151,7 @@ try {
                     uploadFile, uploadDeriveCount, uploadQualityCheck, uploadProgress, uploadLog, uploading,
                     draftRestored,
                     historyTotal, loadMoreHistory,
-                    radarDomains, radarPt, radarGridPoints, radarDataPoints,
+                    radarDomains, radarPt, radarGridPoints, radarDataPoints, labelOf,
                     hints, hintLoading, fetchHint,
                     streak,
                 }
